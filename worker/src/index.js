@@ -48,6 +48,14 @@ function json(data, status, headers) {
   });
 }
 
+// 主持人可修改的畫面文字（與 docs/js/common.js 的 TX_FIELDS 對應）
+const TX_KEYS = { title: 30, namePh: 40, tip: 80, lobby: 80, podium: 30, win: 80, lose: 80 };
+function cleanTx(tx) {
+  const out = {};
+  if (tx && typeof tx === "object") for (const [k, max] of Object.entries(TX_KEYS)) { const v = cleanText(tx[k], max); if (v) out[k] = v; }
+  return out;
+}
+
 const MULTS = [1, 2, 3];
 function clampMult(x) {
   const n = Math.round(Number(x) || 1);
@@ -78,7 +86,7 @@ function validateGame(body) {
     qs.push({ q, o, a, sec, m, v });
   }
   const pz = Math.min(200, Math.max(5, Math.round(Number(body.pz) || 30))); // 得獎名次
-  return { game: { mode, streak, qs, note: cleanText(body.note, 60), pz } };
+  return { game: { mode, streak, qs, note: cleanText(body.note, 60), pz, tx: cleanTx(body.tx) } };
 }
 
 // ---------- Worker 入口 ----------
@@ -90,6 +98,12 @@ export default {
     if (url.pathname.startsWith("/api/")) {
       if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
       if (url.pathname === "/api/health") return json({ ok: true }, 200, cors);
+      // 公開：加入頁先顯示這場遊戲的名稱與說明（只有畫面文字，不含題目或名單）
+      const im = url.pathname.match(/^\/api\/games\/(\d{6})\/info$/);
+      if (im && req.method === "GET") {
+        const r = await env.GAME.get(env.GAME.idFromName(im[1])).info();
+        return r ? json(r, 200, { ...cors, "Cache-Control": "public, max-age=30" }) : json({ error: "not found" }, 404, cors);
+      }
 
       // 以下 API 都需要主持人密碼
       if (req.method !== "POST") return json({ error: "not found" }, 404, cors);
@@ -166,7 +180,7 @@ export class Game extends DurableObject {
     if (this.meta) return { ok: false };
     const now = Date.now();
     this.meta = {
-      pin, hostKey: randomId(24), mode: game.mode, streak: game.streak, qs: game.qs, note: game.note || "", pz: game.pz || 30,
+      pin, hostKey: randomId(24), mode: game.mode, streak: game.streak, qs: game.qs, note: game.note || "", pz: game.pz || 30, tx: game.tx || {},
       phase: "lobby", qi: -1, qStart: 0, qEnd: 0, created: now,
       cleanupAt: now + CLEANUP_AFTER_CREATE_MS, lastRv: null, fin: null,
     };
@@ -179,6 +193,12 @@ export class Game extends DurableObject {
   async resume() {
     if (!this.meta) return { ok: false };
     return { ok: true, pin: this.meta.pin, hostKey: this.meta.hostKey, mode: this.meta.mode };
+  }
+
+  // RPC（公開）：畫面文字
+  async info() {
+    if (!this.meta) return null;
+    return { tx: this.meta.tx || {}, note: this.meta.note || "", mode: this.meta.mode };
   }
 
   // RPC：開始前更換題目
@@ -285,7 +305,7 @@ export class Game extends DurableObject {
     const snap = {
       t: "st", pin: M.pin, mode: M.mode, n: M.qs.length, ph: M.phase, qi: M.qi,
       players: this.activePlayers().map((p) => ({ id: p.id, n: p.name })),
-      nx: this.nextInfo(), note: M.note || "", on: this.connectedPlayerCount(),
+      nx: this.nextInfo(), note: M.note || "", tx: M.tx || {}, on: this.connectedPlayerCount(),
       qs: M.phase === "lobby" ? M.qs.length : undefined,
     };
     if (M.phase === "question") {
@@ -329,6 +349,16 @@ export class Game extends DurableObject {
       case "export":
         this.send(ws, { t: "export", pin: M.pin, rows: this.exportRows() });
         break;
+      case "tx": {
+        // 修改畫面文字與活動說明（任何階段都可以）
+        M.tx = cleanTx(m.tx);
+        M.note = cleanText(m.note, 60);
+        await this.ctx.storage.put("meta", M);
+        const msg = { t: "tx", tx: M.tx, note: M.note };
+        this.toHosts(msg);
+        this.toPlayers(msg);
+        break;
+      }
       case "mult": {
         // 主持人在題目開始前調整「下一題」的倍數，並預告給所有人
         const q = M.qs[M.qi + 1];
@@ -392,7 +422,7 @@ export class Game extends DurableObject {
       this.toHosts({ t: "pj", p: { id: p.id, n: p.name }, cnt: this.activePlayers().length });
     }
     ws.serializeAttachment({ r: "p", pid: p.id });
-    this.send(ws, { t: "hi", tok: p.tok, name: p.name, mode: M.mode, sc: p.score, nx: this.nextInfo(), note: M.note || "", ...this.playerState(p) });
+    this.send(ws, { t: "hi", tok: p.tok, name: p.name, mode: M.mode, sc: p.score, nx: this.nextInfo(), note: M.note || "", tx: M.tx || {}, ...this.playerState(p) });
     if (M.phase === "lobby") this.toHosts({ t: "on", n: this.connectedPlayerCount() });
   }
 

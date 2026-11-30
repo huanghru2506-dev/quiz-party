@@ -63,7 +63,15 @@ input, select { font: inherit; }
 
 /* 核心價值徽章、倍數標籤 */
 .vchip { display: inline-flex; align-items: center; gap: 8px; padding: 6px 16px 6px 6px; border-radius: 999px; font-weight: 900; color: #fff; }
-.vchip .ico { width: 2em; height: 2em; border-radius: 50%; background: rgba(255,255,255,.95); display: inline-flex; align-items: center; justify-content: center; font-size: 1.1em; }
+.vchip .ico { width: 2.2em; height: 2.2em; border-radius: 50%; background: rgba(255,255,255,.95); display: inline-flex; align-items: center; justify-content: center; font-size: 1.1em; overflow: hidden; }
+.vchip .ico img { width: 100%; height: 100%; object-fit: contain; }
+/* 顯示文字設定視窗 */
+.modal { position: fixed; inset: 0; background: rgba(10,16,32,.6); z-index: 60; display: flex; align-items: center; justify-content: center; padding: 16px; }
+.modal .box { background: #fff; color: var(--ink); border-radius: var(--radius); padding: 22px; width: 640px; max-width: 100%; max-height: 90vh; overflow: auto; display: grid; gap: 10px; font-size: 16px; }
+.modal .box label { font-weight: 800; font-size: .9rem; color: var(--muted); }
+.modal .box .field { font-size: 1rem; padding: 8px 12px; }
+.txgrid { display: grid; gap: 8px; }
+.txgrid > div { display: grid; gap: 4px; }
 .mchip { display: inline-block; padding: 6px 16px; border-radius: 999px; font-weight: 900; background: var(--gold); color: var(--ink); animation: glow 1.4s infinite; }
 .mbanner { display: inline-block; padding: 12px 34px; border-radius: 999px; font-weight: 900; font-size: 2.4rem; color: var(--ink);
   background: linear-gradient(90deg, #FFC233, #FFE38A, #FFC233); background-size: 200% 100%; animation: shine 1.6s linear infinite, pulse 1s ease-in-out infinite; box-shadow: 0 8px 30px rgba(255,194,51,.5); }
@@ -115,7 +123,8 @@ input, select { font: inherit; }
 .values { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
 .vcard { border-radius: var(--radius); overflow: hidden; background: #fff; color: var(--ink); box-shadow: 0 8px 24px rgba(0,0,0,.3); animation: float 4s ease-in-out infinite; }
 .vcard:nth-child(2) { animation-delay: -1s; } .vcard:nth-child(3) { animation-delay: -2s; } .vcard:nth-child(4) { animation-delay: -3s; }
-.vcard .pic { height: 110px; background-size: cover; background-position: center; }
+.vcard .pic { height: 130px; background-size: cover; background-position: center; display: flex; justify-content: center; align-items: flex-end; }
+.vcard .pic img { height: 124px; width: auto; filter: drop-shadow(0 4px 8px rgba(0,0,0,.45)); }
 .vcard .nm { padding: 8px 12px; font-weight: 900; font-size: 1.15rem; display: flex; justify-content: space-between; }
 .vcard .nm span { color: var(--muted); font-weight: 700; font-size: .95rem; }
 
@@ -132,7 +141,7 @@ input, select { font: inherit; }
 .ready { position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; text-align: center; background: radial-gradient(circle at center, rgba(40,58,90,.97), rgba(14,24,48,1)); }
 .ready .qn { font-size: 5rem; font-weight: 900; text-shadow: 0 6px 30px rgba(0,0,0,.5); }
 .ready .vbig { display: flex; align-items: center; gap: 18px; font-size: 2.4rem; font-weight: 900; }
-.ready .vbig .pic { width: 150px; height: 150px; border-radius: 50%; background-size: cover; background-position: center; border: 6px solid #fff; box-shadow: 0 10px 40px rgba(0,0,0,.4); }
+.ready .vbig .pic { width: 260px; height: 260px; background-size: contain; background-repeat: no-repeat; background-position: center; filter: drop-shadow(0 10px 30px rgba(0,0,0,.5)); }
 .ready .num { font-size: 9rem; font-weight: 900; color: var(--gold); line-height: 1; text-shadow: 0 8px 40px rgba(255,194,51,.6); }
 
 /* 題目進行中 */
@@ -212,9 +221,12 @@ input, select { font: inherit; }
 .player h1 { font-size: 2.2rem; margin: 0; }
 .player .big { font-size: 1.6rem; font-weight: 900; }
 .player .huge { font-size: 3.6rem; font-weight: 900; line-height: 1; }
-.player .emoji-row { font-size: 2.6rem; display: flex; gap: 10px; }
-.player .emoji-row span { display: inline-block; animation: bounce 1.6s infinite; }
-.player .emoji-row span:nth-child(2) { animation-delay: .2s; } .player .emoji-row span:nth-child(3) { animation-delay: .4s; } .player .emoji-row span:nth-child(4) { animation-delay: .6s; }
+.player .mascot-row { display: flex; gap: 4px; justify-content: center; }
+.player .mascot-row img { width: 21vw; max-width: 96px; height: auto; animation: bounce 1.6s infinite; filter: drop-shadow(0 4px 8px rgba(0,0,0,.35)); }
+.player .mascot-row img:nth-child(2) { animation-delay: .2s; } .player .mascot-row img:nth-child(3) { animation-delay: .4s; } .player .mascot-row img:nth-child(4) { animation-delay: .6s; }
+img.mini { height: 2.4em; width: auto; vertical-align: middle; filter: drop-shadow(0 1px 2px rgba(0,0,0,.3)); }
+.rline { font-weight: 800; display: flex; align-items: center; justify-content: center; gap: 8px; }
+.rline img { width: 64px; height: auto; filter: drop-shadow(0 3px 6px rgba(0,0,0,.3)); }
 .player .join { width: 100%; max-width: 420px; display: flex; flex-direction: column; gap: 14px; }
 .player .join .field { text-align: center; }
 .player .join .btn { font-size: 1.4rem; padding: 16px; }
@@ -240,7 +252,7 @@ input, select { font: inherit; }
 .rkchg { font-weight: 900; }
 .spinner { width: 46px; height: 46px; border: 5px solid rgba(255,255,255,.25); border-top-color: var(--gold); border-radius: 50%; animation: spin 1s linear infinite; }
 .conn-banner { background: #FFF3C4; color: #6B5200; text-align: center; padding: 6px; font-size: .95rem; font-weight: 800; }
-.vpic { width: 130px; height: 130px; border-radius: 50%; background-size: cover; background-position: center; border: 5px solid #fff; box-shadow: 0 8px 30px rgba(0,0,0,.35); }
+.vpic { width: 170px; height: 170px; background-size: contain; background-repeat: no-repeat; background-position: center; filter: drop-shadow(0 8px 20px rgba(0,0,0,.4)); }
 .player .num { font-size: 6rem; font-weight: 900; color: var(--gold); line-height: 1; }
 .player .mbanner { font-size: 1.5rem; padding: 10px 22px; }
 .nextnote { background: rgba(0,0,0,.25); border-radius: 14px; padding: 10px 14px; font-weight: 800; }

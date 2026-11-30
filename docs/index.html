@@ -19,12 +19,12 @@
   <main>
     <!-- 加入 -->
     <section data-screen id="sJoin" class="center">
-      <div class="emoji-row"><span>🐬</span><span>🐟</span><span>🐧</span><span>🦀</span></div>
-      <h1>慶生搶答 🎂</h1>
+      <div class="mascot-row"></div>
+      <h1 id="joinTitle">慶生搶答 🎂</h1>
       <form class="join" id="joinForm" autocomplete="off">
         <input class="field pin-field" id="pin" inputmode="numeric" pattern="\d{6}" maxlength="6" placeholder="遊戲 PIN" required>
         <input class="field" id="name" maxlength="20" placeholder="工號＋名稱（例：A1234 小美）" required>
-        <div style="font-size:.9rem;opacity:.85;margin-top:-6px">請用【工號＋喜歡的名稱】，得獎時才找得到你 🎁</div>
+        <div style="font-size:.9rem;opacity:.85;margin-top:-6px" id="joinTip">請用【工號＋喜歡的名稱】，得獎時才找得到你 🎁</div>
         <button class="btn gold" type="submit" id="joinBtn">加入遊戲！</button>
         <div class="err" id="joinErr" style="color:#FFD0D5"></div>
         <div style="font-size:.9rem;opacity:.8">只需要暱稱，不會收集任何個人資料</div>
@@ -37,11 +37,11 @@
 
     <!-- 等待開始 -->
     <section data-screen id="sLobby" class="center hidden">
-      <div class="emoji-row"><span>🐬</span><span>🐟</span><span>🐧</span><span>🦀</span></div>
+      <div class="mascot-row"></div>
       <div class="big">你已加入！🎉</div>
       <div class="pill gold" id="lobbyName"></div>
       <div class="pill hidden" id="lobbyNote"></div>
-      <div style="opacity:.85">請看大螢幕，等主持人開始</div>
+      <div style="opacity:.85" id="lobbyMsg">請看大螢幕，等主持人開始</div>
       <div class="nextnote" style="font-weight:600;font-size:.95rem">💡 提前加入的話，可以先關掉網頁。<br>活動當天再打開同一個連結，就會自動回到遊戲。<br>換了手機或瀏覽器，輸入同一個暱稱即可。</div>
       <div class="nextnote hidden" id="lobbyNext"></div>
     </section>
@@ -84,7 +84,7 @@
       <div class="huge pop" id="rPts"></div>
       <div id="rTags" style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center"></div>
       <div class="big" id="rRank"></div>
-      <div id="rLine" style="font-weight:800"></div>
+      <div id="rLine" class="rline"></div>
       <div id="rAns" style="font-weight:800"></div>
       <div class="nextnote hidden" id="rNext"></div>
     </section>

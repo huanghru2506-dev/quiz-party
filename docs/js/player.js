@@ -5,9 +5,24 @@
   const tokKey = (p) => "qp_player_" + p;
   const app = $("#app");
 
-  const OK_LINES = ["海豚等級的速度！🐬", "執行力滿分！🐟", "當責擔當就是你！🐧", "學無止境，越來越強！🦀", "太神啦！✨", "壽星都要嫉妒了！🎂"];
-  const BAD_LINES = ["寄居蟹也是換了好幾個殼才長大的 🦀", "鮭魚也是逆流而上！下一題扳回來 🐟", "沒關係，企鵝會守護你的分數 🐧", "深呼吸，下一題海豚速度衝！🐬"];
+  // [文字, 搭配的核心價值角色（0–3，-1 = 不放圖）]
+  const OK_LINES = [["海豚等級的速度！", 0], ["執行力滿分！", 1], ["當責擔當就是你！", 2], ["學無止境，越來越強！", 3], ["太神啦！✨", -1], ["壽星都要嫉妒了！🎂", -1]];
+  const BAD_LINES = [["寄居蟹也是換了好幾個殼才長大的", 3], ["鮭魚也是逆流而上！下一題扳回來", 1], ["沒關係，企鵝會守護你的分數", 2], ["深呼吸，下一題海豚速度衝！", 0]];
   const WAIT_LINES = ["手速驚人！", "看看大家怎麼選…", "心跳加速中…", "等待揭曉！"];
+  document.querySelectorAll(".mascot-row").forEach((r) => VALUES.forEach((v) => r.append(mascotImg(v))));
+
+  // 主持人可修改的畫面文字
+  let tx = {}, gotHi = false;
+  function applyTx(t) {
+    tx = t || {};
+    const title = txt(tx, "title");
+    document.title = title;
+    $("#joinTitle").textContent = title;
+    if (!gotHi) $("#hdrName").textContent = title; // 加入後左上角改顯示自己的暱稱
+    $("#name").placeholder = params.get("mode") === "team" ? "桌號／隊名" : txt(tx, "namePh");
+    $("#joinTip").textContent = txt(tx, "tip");
+    $("#lobbyMsg").textContent = txt(tx, "lobby");
+  }
 
   // 手機預設靜音；按喇叭可開啟小音效
   function renderSnd() { $("#btnSnd").textContent = Sound.isOn() ? "🔊" : "🔇"; }
@@ -51,6 +66,8 @@
     switch (m.t) {
       case "hi":
         mode = m.mode;
+        gotHi = true;
+        applyTx(m.tx);
         store(tokKey(pin), { tok: m.tok, name: m.name });
         $("#hdrName").textContent = m.name;
         setScore(m.sc);
@@ -72,6 +89,11 @@
         if (m.nx && m.nx.m > 1) { buzz([60, 40, 60]); Sound.play("multiplier"); }
         break;
       case "fin": showFinal(m.fin); break;
+      case "tx":
+        applyTx(m.tx);
+        $("#lobbyNote").textContent = m.note ? "📅 " + m.note : "";
+        $("#lobbyNote").classList.toggle("hidden", !m.note);
+        break;
       case "err": onErr(m); break;
     }
   }
@@ -107,9 +129,9 @@
     const v = valueOf(q.v);
     $("#rdNo").textContent = `第 ${q.i + 1} / ${q.n} 題`;
     const pic = $("#rdPic");
-    if (v) { pic.style.backgroundImage = `url("img/small/${v.img}.jpg")`; pic.classList.remove("hidden"); }
+    if (v) { pic.style.backgroundImage = `url("${v.mascot}")`; pic.classList.remove("hidden"); }
     else pic.classList.add("hidden");
-    $("#rdValue").textContent = v ? `${v.emoji} ${v.name}` : "準備好了嗎？";
+    $("#rdValue").textContent = v ? v.name : "準備好了嗎？";
     const mb = $("#rdMult"); mb.innerHTML = "";
     if (q.m > 1) { mb.append(el("span", { class: "mbanner", text: `⚡ ×${q.m} 分數 ⚡` })); buzz([80, 50, 80]); }
     show("sReady");
@@ -128,7 +150,9 @@
   function openAnswers(q, t0) {
     $("#qNo").textContent = `第 ${q.i + 1} / ${q.n} 題`;
     const v = valueOf(q.v);
-    $("#qTag").textContent = (v ? v.emoji + " " : "") + (q.m > 1 ? `⚡×${q.m}` : "");
+    const tag = $("#qTag"); tag.innerHTML = "";
+    if (v) tag.append(mascotImg(v, "mini"));
+    if (q.m > 1) tag.append(`⚡×${q.m}`);
     $("#qText").textContent = q.q;
     const box = $("#answers");
     box.innerHTML = "";
@@ -182,7 +206,10 @@
     tags.append(el("span", { class: "pill", text: `總分 ${r.sc}` }));
     const chg = r.d > 0 ? `　▲ 上升 ${r.d} 名` : r.d < 0 ? `　▼ ${-r.d}` : "";
     $("#rRank").textContent = `第 ${r.rk} 名（共 ${r.of} ${mode === "team" ? "桌" : "人"}）${chg}`;
-    $("#rLine").textContent = r.ok ? pick(OK_LINES) : pick(BAD_LINES);
+    const [line, lv] = pick(r.ok ? OK_LINES : BAD_LINES);
+    const rl = $("#rLine"); rl.innerHTML = "";
+    if (valueOf(lv)) rl.append(mascotImg(valueOf(lv), "mascot-line"));
+    rl.append(el("span", { text: line }));
     $("#rAns").textContent = r.ok ? "" : `正確答案：${optLabel(r.a, r.no)}　${r.at}`;
     nextNote("#rNext", nx);
     show("sResult");
@@ -197,7 +224,7 @@
     $("#fRank").textContent = (f.rk === 1 ? "🥇 " : f.rk === 2 ? "🥈 " : f.rk === 3 ? "🥉 " : "") + `第 ${f.rk} 名`;
     $("#fScore").textContent = `${f.sc} 分（共 ${f.of} ${mode === "team" ? "桌" : "人"}）`;
     const win = f.rk <= (f.pz || 30);
-    $("#fMsg").textContent = f.rk <= 3 ? "🏆 恭喜得獎！請看大螢幕" : win ? `🎁 恭喜得獎（前 ${f.pz || 30} 名）！請保留此畫面，依主持人說明領獎` : "謝謝參加，祝壽星生日快樂！🎂";
+    $("#fMsg").textContent = f.rk <= 3 ? "🏆 恭喜得獎！請看大螢幕" : win ? txt(tx, "win").replace(/\{N\}/g, f.pz || 30) : txt(tx, "lose");
     setScore(f.sc);
     show("sFinal");
     if (win) Confetti.rain(4); else Confetti.burst({ count: 60 });
@@ -219,7 +246,9 @@
 
   const urlPin = (params.get("pin") || "").replace(/\D/g, "").slice(0, 6);
   if (urlPin) $("#pin").value = urlPin;
-  if (params.get("mode") === "team") $("#name").placeholder = "桌號／隊名";
+  applyTx({});
+  // 從 QR code 進來：先抓這場遊戲的名稱與說明（加入前就顯示）
+  if (urlPin) fetch(`${API}/api/games/${urlPin}/info`).then((r) => (r.ok ? r.json() : null)).then((d) => { if (d && d.tx && !gotHi) applyTx(d.tx); }).catch(() => {});
   if (urlPin && store(tokKey(urlPin))) connect(urlPin, "");
   else { show("sJoin"); (urlPin ? $("#name") : $("#pin")).focus(); }
 })();

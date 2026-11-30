@@ -50,6 +50,39 @@
   }
   function go(s) { screen = s; show(s); musicFor(s); }
 
+  // ---------- 顯示文字 ----------
+  function txForm(box, prefix) {
+    box.innerHTML = "";
+    TX_FIELDS.forEach((f) => box.append(el("div", {},
+      el("label", { for: prefix + f.k, text: f.label }),
+      el("input", { class: "field", id: prefix + f.k, maxlength: f.max, placeholder: "預設：" + f.def }))));
+  }
+  function txRead(prefix) {
+    const tx = {};
+    TX_FIELDS.forEach((f) => { const v = $("#" + prefix + f.k).value.trim(); if (v) tx[f.k] = v; });
+    return tx;
+  }
+  function applyTx() {
+    const tx = (game && game.tx) || {};
+    $("#topTitle").textContent = txt(tx, "title");
+    $("#podiumTitle").textContent = txt(tx, "podium");
+    document.title = txt(tx, "title") + "・主持人";
+  }
+  txForm($("#txSetup"), "ts_");
+  txForm($("#txEdit"), "te_");
+  $("#btnTexts").addEventListener("click", () => {
+    const tx = game.tx || {};
+    TX_FIELDS.forEach((f) => ($("#te_" + f.k).value = tx[f.k] || ""));
+    $("#txNote").value = game.note || "";
+    $("#txModal").classList.remove("hidden");
+  });
+  $("#txCancel").addEventListener("click", () => $("#txModal").classList.add("hidden"));
+  $("#txSave").addEventListener("click", () => {
+    if (!conn.send({ t: "tx", tx: txRead("te_"), note: $("#txNote").value.trim() })) { toast("連線中斷，請稍候再試"); return; }
+    $("#txModal").classList.add("hidden");
+    toast("顯示文字已更新，同仁手機也會同步");
+  });
+
   // ---------- 建立遊戲 ----------
   try { $("#pw").value = sessionStorage.getItem("qp_pw") || ""; } catch {}
   const defSec = () => Number($("#defSec").value) || 20;
@@ -65,7 +98,7 @@
         const opts = el("td");
         q.o.forEach((o, j) => opts.append(el("span", { class: j === q.a ? "ans" : "", text: `${optLabel(j, q.o.length)}. ${o}${j === q.a ? " ✔" : ""}　` })));
         const v = valueOf(q.v);
-        t.append(el("tr", {}, el("td", { text: i + 1 }), el("td", { text: v ? `${v.emoji} ${v.name}` : "—" }), el("td", { text: q.q }), opts,
+        t.append(el("tr", {}, el("td", { text: i + 1 }), el("td", {}, v ? mascotImg(v, "mini") : null, v ? " " + v.name : "—"), el("td", { text: q.q }), opts,
           el("td", { text: q.sec }), el("td", { class: q.m > 1 ? "x2" : "", text: "×" + q.m })));
       });
       box.append(t);
@@ -95,12 +128,12 @@
       const r = await fetch(API + "/api/games", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: "Bearer " + pw },
-        body: JSON.stringify({ mode, streak: $("#streak").checked, questions, note: $("#note").value.trim(), pz: Number($("#pz").value) || 30 }),
+        body: JSON.stringify({ mode, streak: $("#streak").checked, questions, note: $("#note").value.trim(), pz: Number($("#pz").value) || 30, tx: txRead("ts_") }),
       });
       const data = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(data.error || "建立失敗（" + r.status + "）");
       try { sessionStorage.setItem("qp_pw", pw); } catch {}
-      game = { pin: data.pin, hostKey: data.hostKey, mode, note: $("#note").value.trim() };
+      game = { pin: data.pin, hostKey: data.hostKey, mode, note: $("#note").value.trim(), tx: txRead("ts_") };
       store(HOST_KEY, game);
       startHost();
     } catch (err) {
@@ -169,6 +202,8 @@
       case "st":
         game.mode = m.mode;
         game.note = m.note;
+        game.tx = m.tx || {};
+        applyTx();
         setOnline(m.on);
         $("#btnEnd").classList.toggle("hidden", m.ph === "end" || m.ph === "lobby");
         if (m.qs) $("#prepMsg").textContent = `目前題目：${m.qs} 題`;
@@ -199,6 +234,11 @@
         if (nx && nx.m > 1) { Sound.play("multiplier"); Confetti.burst({ count: 60, y: 0.8 }); }
         break;
       case "fin": showFinal(m.fin, true); break;
+      case "tx":
+        game.tx = m.tx || {}; game.note = m.note || "";
+        store(HOST_KEY, game);
+        applyTx(); renderLobbyInfo();
+        break;
       case "export": downloadCsv(m.pin, m.rows); break;
       case "err":
         toast(m.msg, 5000);
@@ -233,7 +273,8 @@
     g.fillStyle = "#E60A14"; g.fillRect(0, 0, W, 22); g.fillStyle = "#FFC233"; g.fillRect(W * 0.3, 0, W * 0.04, 22);
     const font = (s, w = 900) => `${w} ${s}px "Microsoft JhengHei","PingFang TC","Noto Sans TC",sans-serif`;
     g.textAlign = "center"; g.fillStyle = "#fff";
-    g.font = font(104); g.fillText("慶生搶答 🎂", W / 2, 170);
+    const title = txt(game.tx, "title");
+    g.font = font(title.length > 9 ? Math.max(56, Math.floor(940 / title.length)) : 104); g.fillText(title, W / 2, 170);
     if (game.note) { g.font = font(48, 800); g.fillStyle = "#FFC233"; g.fillText(game.note, W / 2, 250); }
     // QR 白卡
     g.fillStyle = "#fff"; roundRect(g, 170, 300, 740, 900, 40); g.fill();
@@ -247,25 +288,21 @@
     g.fillText("📱 掃描 → 輸入【工號＋名稱】→ 等待開始", W / 2, 1285);
     g.font = font(32, 600); g.fillStyle = "rgba(255,255,255,.85)";
     g.fillText(url.host + url.pathname.replace(/index\.html$/, ""), W / 2, 1340);
-    // 四個核心價值
-    const imgs = await Promise.all(VALUES.map((v) => loadImg(`img/small/${v.img}.jpg`)));
+    // 四個核心價值角色（牌子上已有名稱）
+    const imgs = await Promise.all(VALUES.map((v) => loadImg(v.mascot)));
     VALUES.forEach((v, i) => {
-      const cx = 165 + i * 250, cy = 1430, r = 62;
-      g.save(); g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.closePath(); g.clip();
-      if (imgs[i]) { const s = imgs[i]; const k = (r * 2) / Math.min(s.width, s.height); g.drawImage(s, cx - (s.width * k) / 2, cy - (s.height * k) / 2, s.width * k, s.height * k); }
-      g.restore();
-      g.strokeStyle = "#fff"; g.lineWidth = 6; g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.stroke();
-      g.fillStyle = "#fff"; g.font = font(30, 800); g.fillText(v.name, cx, cy + r + 40);
+      const cx = 165 + i * 250, sz = 190;
+      if (imgs[i]) g.drawImage(imgs[i], cx - sz / 2, 1362, sz, sz);
     });
     const a = document.createElement("a");
-    a.download = `慶生搶答_PIN${game.pin}.png`;
+    a.download = `${title.replace(/[\\/:*?"<>|\s]/g, "")}_PIN${game.pin}.png`;
     a.href = c.toDataURL("image/png");
     a.click();
     toast("QR 海報已下載，可以貼到 LINE、Email 或印出來");
   }
   function inviteText() {
     const url = playerUrl().href;
-    return `【慶生搶答 🎂】${game.note ? game.note : ""}\n用手機打開連結就能加入（可以先加入，活動當天再打開同一個連結就會自動回到遊戲）：\n${url}\n遊戲 PIN：${game.pin}\n暱稱請用【工號＋喜歡的名稱】（例：A1234 小美），得獎時才找得到你 🎁`;
+    return `【${txt(game.tx, "title")}】${game.note ? game.note : ""}\n用手機打開連結就能加入（可以先加入，活動當天再打開同一個連結就會自動回到遊戲）：\n${url}\n遊戲 PIN：${game.pin}\n暱稱請用【工號＋喜歡的名稱】（例：A1234 小美），得獎時才找得到你 🎁`;
   }
   $("#btnPoster").addEventListener("click", () => makePoster().catch((e) => toast("海報產生失敗：" + e.message)));
   $("#btnInvite").addEventListener("click", async () => {
@@ -307,9 +344,9 @@
     const box = $("#values");
     box.innerHTML = "";
     VALUES.forEach((v) => {
-      const pic = el("div", { class: "pic" });
-      pic.style.backgroundImage = `url("${imgUrl(v)}")`;
-      box.append(el("div", { class: "vcard" }, pic, el("div", { class: "nm" }, el("b", { text: `${v.emoji} ${v.name}` }), el("span", { text: v.animal }))));
+      const pic = el("div", { class: "pic" }, mascotImg(v));
+      pic.style.backgroundImage = `url("img/small/${v.img}.jpg")`;
+      box.append(el("div", { class: "vcard" }, pic, el("div", { class: "nm" }, el("b", { text: v.name }), el("span", { text: v.animal }))));
     });
   }
 
@@ -344,7 +381,7 @@
       if (!nx) return;
       const v = valueOf(nx.v);
       box.append(el("span", { class: "lab", text: `下一題（第 ${nx.i + 1} 題）` }));
-      if (v) box.append(el("span", { class: "vchip", style: `background:${v.color}` }, el("span", { class: "ico", text: v.emoji }), v.name));
+      if (v) box.append(el("span", { class: "vchip", style: `background:${v.color}` }, el("span", { class: "ico" }, mascotImg(v)), v.name));
       [1, 2, 3].forEach((k) => box.append(el("button", { class: "mb" + (nx.m === k ? " on" : ""), text: "×" + k, onclick: () => !rolling && conn.send({ t: "mult", m: k }) })));
       box.append(el("button", { class: "mb dice", text: "🎲 隨機", onclick: () => rollMult(box) }));
       const pv = el("div", { class: "preview" });
@@ -379,7 +416,7 @@
   function tagsFor(q) {
     const span = el("span", { style: "display:inline-flex;gap:10px;align-items:center" });
     const v = valueOf(q.v);
-    if (v) span.append(el("span", { class: "vchip", style: `background:${v.color}` }, el("span", { class: "ico", text: v.emoji }), v.name));
+    if (v) span.append(el("span", { class: "vchip", style: `background:${v.color}` }, el("span", { class: "ico" }, mascotImg(v)), v.name));
     if (q.m > 1) span.append(el("span", { class: "mchip", text: `⚡ ×${q.m} 分數` }));
     return span;
   }
@@ -417,8 +454,8 @@
     $("#rdNo").textContent = `第 ${q.i + 1} 題`;
     const vb = $("#rdValue"); vb.innerHTML = "";
     if (v) {
-      const pic = el("div", { class: "pic" }); pic.style.backgroundImage = `url("${imgUrl(v)}")`;
-      vb.append(pic, el("span", { text: `${v.emoji} ${v.name}` }));
+      const pic = el("div", { class: "pic" }); pic.style.backgroundImage = `url("${v.mascot}")`;
+      vb.append(pic, el("span", { text: v.name }));
     }
     const mb = $("#rdMult"); mb.innerHTML = "";
     if (q.m > 1) mb.append(el("span", { class: "mbanner", text: `⚡ ×${q.m} ${q.m === 2 ? "雙倍" : "三倍"}分數 ⚡` }));
@@ -609,7 +646,7 @@
   });
   // 鍵盤／簡報筆：空白鍵、右鍵、PageDown = 開始 / 顯示答案 / 下一題
   document.addEventListener("keydown", (e) => {
-    if (e.target.tagName === "INPUT" || !conn || !$("#drawer").classList.contains("hidden")) return;
+    if (e.target.tagName === "INPUT" || !conn || !$("#drawer").classList.contains("hidden") || !$("#txModal").classList.contains("hidden")) return;
     if (e.key !== " " && e.key !== "PageDown" && e.key !== "ArrowRight") return;
     e.preventDefault();
     if (!$("#ready").classList.contains("hidden")) return;
