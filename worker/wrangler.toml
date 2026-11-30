@@ -17,8 +17,8 @@ tag = "v1"
 new_sqlite_classes = ["Game"]
 
 [vars]
-# 部署後可改成 "https://你的帳號.github.io"，只允許你的網頁建立遊戲
-ALLOWED_ORIGIN = "*"
+# 只允許這些網頁呼叫「建立遊戲」API（逗號分隔）
+ALLOWED_ORIGIN = "https://huanghru2506-dev.github.io,https://quiz-party.quiz-party-worker.workers.dev"
 
 # 主持人密碼不寫在這裡：
 #   本機測試 → worker/.dev.vars（已被 .gitignore 排除）
