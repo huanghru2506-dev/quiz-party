@@ -81,7 +81,7 @@ input, select { font: inherit; }
 .bg { position: fixed; inset: 0; z-index: -2; background: var(--night); }
 .bg div { position: absolute; inset: 0; background-size: cover; background-position: center; opacity: 0; transition: opacity 1.2s ease; }
 .bg div.on { opacity: 1; }
-.bg::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(14,24,48,.55), rgba(14,24,48,.82)); }
+.bg::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(14,24,48,.25), rgba(14,24,48,.5)); }
 .host.setup-mode .bg::after { background: rgba(14,24,48,.88); }
 .host .topbar { display: flex; align-items: center; justify-content: space-between; padding: 10px 28px; background: rgba(14,24,48,.6); backdrop-filter: blur(6px); }
 .host .topbar .title { font-weight: 900; font-size: 1.3rem; letter-spacing: .05em; }

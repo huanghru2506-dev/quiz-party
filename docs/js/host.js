@@ -4,32 +4,36 @@
   const players = new Map(); // id -> name
   let screen = "sSetup", nx = null, lastFin = null;
   const HOST_KEY = "qp_host";
-  const imgUrl = (v, size = "big") => `img/${size}/${v.img}.jpg`;
-
-  // ---------- 背景圖 ----------
+  // ---------- 背景：核心價值角色 ----------
+  // 有標核心價值的題目：該角色大圖 + 該價值的顏色；其他畫面：四隻角色一起出場
   const bgLayers = [...document.querySelectorAll("#bg div")];
-  let bgIdx = 0, bgCurrent = "", cycleTimer = null, cycleI = 0;
-  function setBg(url) {
-    if (url === bgCurrent) return;
-    bgCurrent = url;
+  let bgIdx = 0, bgCurrent = "";
+  const BASE = "linear-gradient(135deg, #283A5A 0%, #3B2C6B 55%, #6E1430 100%)";
+  function bgStyle(val) {
+    if (val) return {
+      backgroundImage: `url("${val.mascot}"), url("${val.mascot}"), radial-gradient(circle at 12% 85%, ${val.color}cc 0, transparent 55%), radial-gradient(circle at 92% 15%, ${val.color}99 0, transparent 45%), ${BASE}`,
+      backgroundSize: "auto 62vh, auto 30vh, cover, cover, cover",
+      backgroundPosition: "left 1vw bottom -3vh, right 3vw top 9vh, center, center, center",
+    };
+    return {
+      backgroundImage: VALUES.map((v) => `url("${v.mascot}")`).join(", ") + `, ${BASE}`,
+      backgroundSize: "auto 34vh, auto 34vh, auto 34vh, auto 34vh, cover",
+      backgroundPosition: "left 4vw bottom 2vh, left 31vw bottom 4vh, right 31vw bottom 4vh, right 4vw bottom 2vh, center",
+    };
+  }
+  function setBg(val) {
+    const key = val ? val.key : "all";
+    if (key === bgCurrent) return;
+    bgCurrent = key;
     const next = bgLayers[1 - bgIdx];
-    next.style.backgroundImage = url ? `url("${url}")` : "none";
+    Object.assign(next.style, { backgroundRepeat: "no-repeat" }, bgStyle(val));
     next.classList.add("on");
     bgLayers[bgIdx].classList.remove("on");
     bgIdx = 1 - bgIdx;
   }
-  function cycleBg(on) {
-    clearInterval(cycleTimer);
-    if (!on) return;
-    const go = () => setBg(imgUrl(VALUES[cycleI++ % 4]));
-    go();
-    cycleTimer = setInterval(go, 6000);
-  }
-  function bgForValue(v) {
-    const val = valueOf(v);
-    if (val) { cycleBg(false); setBg(imgUrl(val)); } else cycleBg(true);
-  }
-  VALUES.forEach((v) => { const i = new Image(); i.src = imgUrl(v); }); // 預先載入
+  const cycleBg = (on) => { if (on) setBg(null); };
+  function bgForValue(v) { setBg(valueOf(v)); }
+  VALUES.forEach((v) => { const i = new Image(); i.src = v.mascot; }); // 預先載入
 
   // ---------- 音效開關 ----------
   function renderSoundBtn() {
@@ -345,7 +349,7 @@
     box.innerHTML = "";
     VALUES.forEach((v) => {
       const pic = el("div", { class: "pic" }, mascotImg(v));
-      pic.style.backgroundImage = `url("img/small/${v.img}.jpg")`;
+      pic.style.background = `radial-gradient(circle at 50% 70%, #fff 0, ${v.color}55 70%), ${v.color}33`;
       box.append(el("div", { class: "vcard" }, pic, el("div", { class: "nm" }, el("b", { text: v.name }), el("span", { text: v.animal }))));
     });
   }

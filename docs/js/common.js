@@ -4,7 +4,7 @@ const WS_BASE = API.replace(/^http/, "ws");
 const FATAL = new Set(["kicked", "nopin", "ended", "auth", "replaced", "full", "reset"]);
 const LETTERS = ["A", "B", "C", "D"];
 // 四個核心價值（順序 = 題目檔裡的編號 0–3）
-// img = 情境背景圖（img/big、img/small）；mascot = 代表角色（img/mascot，去背 PNG）
+// mascot = 代表角色（img/mascot/<img>.png，去背 PNG）
 const VALUES = [
   { key: "speed", name: "速度", animal: "海豚", img: "speed", color: "#1C7ED6" },
   { key: "execution", name: "執行力", animal: "鮭魚", img: "execution", color: "#0B8A6E" },
