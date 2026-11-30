@@ -1,0 +1,75 @@
+// 題目匯入：CSV（Excel 存檔可能是 UTF-8 或 Big5）或 JSON
+// 轉成後端格式 { q, o:[選項...], a:正確索引, sec }
+
+function decodeFile(buf) {
+  const bytes = new Uint8Array(buf);
+  try { return new TextDecoder("utf-8", { fatal: true }).decode(bytes).replace(/^﻿/, ""); }
+  catch { return new TextDecoder("big5").decode(bytes); } // 中文版 Excel 預設的「CSV」編碼
+}
+
+function parseCSV(text) {
+  const rows = [];
+  let row = [], cell = "", q = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (q) {
+      if (ch === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; }
+      else cell += ch;
+    } else if (ch === '"') q = true;
+    else if (ch === ",") { row.push(cell); cell = ""; }
+    else if (ch === "\n" || ch === "\r") {
+      if (ch === "\r" && text[i + 1] === "\n") i++;
+      row.push(cell); rows.push(row); row = []; cell = "";
+    } else cell += ch;
+  }
+  if (cell !== "" || row.length) { row.push(cell); rows.push(row); }
+  return rows.filter((r) => r.some((c) => c.trim() !== ""));
+}
+
+function parseAnswer(raw, opts) {
+  const s = String(raw ?? "").trim();
+  if (/^[A-Da-d]$/.test(s)) return s.toUpperCase().charCodeAt(0) - 65;
+  if (/^[1-4]$/.test(s)) return Number(s) - 1;
+  if (opts.length === 2) {
+    if (/^(O|○|對|是|TRUE|T)$/i.test(s)) return 0;
+    if (/^(X|✕|×|錯|否|FALSE|F)$/i.test(s)) return 1;
+  }
+  const byText = opts.findIndex((o) => o === s);
+  return byText; // -1 = 找不到
+}
+
+function normalize(list, defSec) {
+  const out = [], errs = [];
+  list.forEach((r, idx) => {
+    const n = idx + 1;
+    const q = String(r.q ?? "").trim();
+    const o = (r.o || []).map((x) => String(x ?? "").trim()).filter((x) => x !== "");
+    const a = typeof r.a === "number" && r.rawIndex ? r.a : parseAnswer(r.a, o);
+    let sec = Number(String(r.sec ?? "").trim() || defSec);
+    if (!q) return errs.push(`第 ${n} 題：沒有題目文字`);
+    if (o.length < 2 || o.length > 4) return errs.push(`第 ${n} 題：選項要 2–4 個`);
+    if (a < 0 || a >= o.length) return errs.push(`第 ${n} 題：看不懂答案「${r.a}」（請填 A、B、C、D）`);
+    if (!(sec >= 5 && sec <= 120)) return errs.push(`第 ${n} 題：秒數要在 5–120 之間`);
+    out.push({ q, o, a, sec: Math.round(sec) });
+  });
+  return { questions: out, errors: errs };
+}
+
+function parseQuestionFile(name, buf, defSec) {
+  const text = decodeFile(buf);
+  if (/\.json$/i.test(name) || /^\s*[\[{]/.test(text)) {
+    let data;
+    try { data = JSON.parse(text); } catch { return { questions: [], errors: ["JSON 格式錯誤"] }; }
+    const list = Array.isArray(data) ? data : data.questions;
+    if (!Array.isArray(list)) return { questions: [], errors: ["JSON 需要是題目陣列"] };
+    // 支援 {question, options, answer, seconds} 或 {q, o, a, sec}；answer 可為 0 起算數字或 A–D
+    return normalize(list.map((r) => {
+      const o = r.options || r.o || [];
+      const ans = r.answer ?? r.a;
+      return { q: r.question ?? r.q, o, a: typeof ans === "number" ? ans : ans, rawIndex: typeof ans === "number", sec: r.seconds ?? r.sec };
+    }), defSec);
+  }
+  let rows = parseCSV(text);
+  if (rows.length && /題目|question/i.test(rows[0][0] || "")) rows = rows.slice(1);
+  return normalize(rows.map((c) => ({ q: c[0], o: [c[1], c[2], c[3], c[4]], a: c[5], sec: c[6] })), defSec);
+}

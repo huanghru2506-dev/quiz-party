@@ -1,0 +1,7 @@
+node_modules/
+.wrangler/
+.dev.vars
+*.log
+# 正式題目請放這裡（不會進 git）
+private/
+loadtest/results/

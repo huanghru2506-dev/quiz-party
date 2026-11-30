@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>慶生搶答・主持人</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div class="host">
+  <div class="brandbar"></div>
+  <div class="topbar">
+    <div class="title"><b>主持</b>慶生搶答</div>
+    <div class="tools">
+      <span id="connState" class="hidden" style="color:#FFD34D;font-weight:700">⚠ 連線中斷，重新連線中…</span>
+      <button class="btn small hidden" id="btnPlayers">名單 / 踢人</button>
+      <button class="btn small hidden" id="btnEnd">結束遊戲</button>
+      <button class="btn small" id="btnFull">全螢幕</button>
+    </div>
+  </div>
+  <main>
+    <!-- 建立遊戲 -->
+    <section data-screen id="sSetup">
+      <div class="setup">
+        <div class="card hidden" id="resumeBox" style="display:flex;justify-content:space-between;align-items:center;gap:12px">
+          <span>上一場遊戲還在進行：PIN <b id="resumePin"></b></span>
+          <span><button class="btn secondary small" id="btnResume">回到遊戲</button>
+          <button class="btn ghost small" id="btnForget">不要了</button></span>
+        </div>
+        <div class="card">
+          <label for="pw">主持人密碼</label>
+          <input class="field" id="pw" type="password" autocomplete="current-password" placeholder="部署時設定的密碼">
+        </div>
+        <div class="card">
+          <div class="row">
+            <div>
+              <label>比賽方式</label>
+              <div class="seg">
+                <label><input type="radio" name="mode" value="solo" checked> 個人賽</label>
+                <label><input type="radio" name="mode" value="team"> 以桌為單位</label>
+              </div>
+            </div>
+            <div>
+              <label for="defSec">每題秒數（題目沒寫時）</label>
+              <input class="field" id="defSec" type="number" min="5" max="120" value="20">
+            </div>
+            <div>
+              <label>連續答對加成</label>
+              <div class="seg"><label><input type="checkbox" id="streak" checked> 第 2 題起每連對一題 +100（上限 +500）</label></div>
+            </div>
+          </div>
+        </div>
+        <div class="card">
+          <label>題目</label>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+            <input type="file" id="file" accept=".csv,.json,text/csv,application/json">
+            <button class="btn ghost small" id="btnSample" type="button">使用範例題目</button>
+            <a href="samples/template.csv" download="題目範本.csv" class="muted">下載 CSV 範本</a>
+          </div>
+          <p class="muted" style="font-size:.9rem;margin:8px 0">CSV 欄位：題目, 選項A, 選項B, 選項C, 選項D, 答案(A–D), 秒數。是非題只填選項A、B（例如「對」「錯」）。題目只會上傳到後端，不會放進 GitHub。</p>
+          <div class="err" id="qErr"></div>
+          <div class="qlist hidden" id="qList"></div>
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:12px;align-items:center">
+          <span class="err" id="createErr"></span>
+          <button class="btn" id="btnCreate" disabled>建立遊戲</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 等待加入 -->
+    <section data-screen id="sLobby" class="hidden">
+      <div class="lobby">
+        <div class="card joinbox">
+          <div class="muted" style="font-weight:700">用手機掃描 QR code，或打開網址輸入 PIN</div>
+          <div id="qr"></div>
+          <div class="url" id="joinUrl"></div>
+          <div class="muted" style="font-weight:700">遊戲 PIN</div>
+          <div class="pinbig" id="pinBig"></div>
+        </div>
+        <div class="card" style="display:flex;flex-direction:column;gap:14px">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <div><span class="count" id="pCount">0</span> <span class="muted" id="pUnit">人已加入</span></div>
+            <button class="btn" id="btnStart" disabled>開始！</button>
+          </div>
+          <div class="muted" style="font-size:.9rem">點名字可以把人移出遊戲</div>
+          <div class="chips" id="chips"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 題目進行中 -->
+    <section data-screen id="sQuestion" class="hidden" style="display:flex;flex-direction:column;gap:20px">
+      <div class="qhead"><span class="qno" id="qNo"></span><button class="btn secondary" id="btnReveal">顯示答案</button></div>
+      <div class="qtitle" id="qTitle"></div>
+      <div class="mid">
+        <div class="clock" id="clock"></div>
+        <div class="acount"><b id="aCount">0</b>已作答</div>
+      </div>
+      <div class="opts" id="qOpts"></div>
+    </section>
+
+    <!-- 公布答案 -->
+    <section data-screen id="sReveal" class="hidden" style="display:flex;flex-direction:column;gap:18px">
+      <div class="qhead"><span class="qno" id="rNo"></span><button class="btn" id="btnNext">下一題</button></div>
+      <div class="qtitle" id="rTitle" style="font-size:2rem;padding:18px"></div>
+      <div class="reveal">
+        <div class="card"><div class="bars" id="bars"></div></div>
+        <div class="board"><h2>排行榜 前 5 名</h2><ol id="top5"></ol></div>
+      </div>
+      <div class="opts" id="rOpts"></div>
+    </section>
+
+    <!-- 頒獎 -->
+    <section data-screen id="sFinal" class="hidden" style="display:flex;flex-direction:column;gap:12px">
+      <h1 class="winners-title">🎉 恭喜得獎 🎉</h1>
+      <div class="podium" id="podium"></div>
+      <div class="board" style="max-width:600px;margin:10px auto 0;width:100%"><ol id="rest"></ol></div>
+      <div class="actions"><button class="btn ghost" id="btnNew">開新的一場</button></div>
+    </section>
+  </main>
+</div>
+
+<div class="drawer hidden" id="drawer">
+  <div style="display:flex;justify-content:space-between;align-items:center">
+    <b>名單（<span id="dCount">0</span>）</b>
+    <button class="btn small secondary" id="dClose">關閉</button>
+  </div>
+  <input class="field" id="dSearch" placeholder="搜尋暱稱" style="font-size:1rem;padding:8px 12px">
+  <div class="list" id="dList"></div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="js/config.js"></script>
+<script src="js/common.js"></script>
+<script src="js/questions.js"></script>
+<script src="js/host.js"></script>
+</body>
+</html>

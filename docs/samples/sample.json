@@ -1,0 +1,7 @@
+[
+  { "question": "一年有幾個月有 31 天？", "options": ["5 個", "6 個", "7 個", "8 個"], "answer": "C", "seconds": 20 },
+  { "question": "蛋糕上的蠟燭，最早是哪個國家的習俗？（範例題）", "options": ["德國", "日本", "巴西", "埃及"], "answer": "A", "seconds": 20 },
+  { "question": "閏年的 2 月有 29 天。", "options": ["對", "錯"], "answer": "A", "seconds": 15 },
+  { "question": "12 月的誕生石通常是哪一種？", "options": ["紅寶石", "藍寶石", "土耳其石", "珍珠"], "answer": "C", "seconds": 20 },
+  { "question": "「生日快樂歌」只有四句歌詞。", "options": ["對", "錯"], "answer": "A", "seconds": 15 }
+]

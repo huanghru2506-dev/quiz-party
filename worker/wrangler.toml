@@ -1,0 +1,25 @@
+name = "quiz-party"
+main = "src/index.js"
+compatibility_date = "2025-10-01"
+
+# 同一個 Worker 也會提供 ../docs 的網頁（靜態檔案請求免費、不限次數），可當 GitHub Pages 的備援網址
+[assets]
+directory = "../docs"
+binding = "ASSETS"
+
+[[durable_objects.bindings]]
+name = "GAME"
+class_name = "Game"
+
+# 免費方案只能用 SQLite 型 Durable Object
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Game"]
+
+[vars]
+# 部署後可改成 "https://你的帳號.github.io"，只允許你的網頁建立遊戲
+ALLOWED_ORIGIN = "*"
+
+# 主持人密碼不寫在這裡：
+#   本機測試 → worker/.dev.vars（已被 .gitignore 排除）
+#   正式環境 → npx wrangler secret put HOST_PASSWORD

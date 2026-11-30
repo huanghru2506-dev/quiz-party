@@ -1,0 +1,485 @@
+// 即時搶答遊戲後端：Cloudflare Worker + Durable Object（WebSocket Hibernation API）
+// 一場遊戲 = 一個 Durable Object（用 PIN 當名字）。
+import { DurableObject } from "cloudflare:workers";
+
+const MAX_PLAYERS = 600;
+const NAME_MAX = 16;
+const MAX_QUESTIONS = 100;
+const CLEANUP_AFTER_CREATE_MS = 24 * 3600 * 1000; // 建立後 24 小時自動刪除
+const CLEANUP_AFTER_END_MS = 6 * 3600 * 1000;     // 結束後 6 小時自動刪除
+const STREAK_STEP = 100;   // 連續答對加成：第 2 題起每題 +100
+const STREAK_MAX = 500;    // 加成上限
+
+// ---------- 小工具 ----------
+const enc = new TextEncoder();
+function safeEqual(a, b) {
+  const x = enc.encode(String(a)), y = enc.encode(String(b));
+  if (x.length !== y.length) return false;
+  return crypto.subtle.timingSafeEqual(x, y);
+}
+function randomId(bytes = 16) {
+  const b = crypto.getRandomValues(new Uint8Array(bytes));
+  return Array.from(b, (v) => v.toString(16).padStart(2, "0")).join("");
+}
+function randInt(n) {
+  return crypto.getRandomValues(new Uint32Array(1))[0] % n;
+}
+function cleanText(s, max) {
+  return String(s ?? "").replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, max);
+}
+function corsHeaders(req, env) {
+  const allowed = (env.ALLOWED_ORIGIN || "*").split(",").map((s) => s.trim());
+  const origin = req.headers.get("Origin") || "";
+  let allow = "*";
+  if (!allowed.includes("*")) allow = allowed.includes(origin) ? origin : allowed[0];
+  return {
+    "Access-Control-Allow-Origin": allow,
+    "Access-Control-Allow-Methods": "POST, GET, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization",
+    "Access-Control-Max-Age": "86400",
+    Vary: "Origin",
+  };
+}
+function json(data, status, headers) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { "Content-Type": "application/json; charset=utf-8", ...headers },
+  });
+}
+
+// 檢查主持人上傳的題目
+function validateGame(body) {
+  if (!body || typeof body !== "object") return { error: "格式錯誤" };
+  const mode = body.mode === "team" ? "team" : "solo";
+  const streak = body.streak !== false;
+  const list = Array.isArray(body.questions) ? body.questions : null;
+  if (!list || list.length === 0) return { error: "沒有題目" };
+  if (list.length > MAX_QUESTIONS) return { error: `題目最多 ${MAX_QUESTIONS} 題` };
+  const qs = [];
+  for (let i = 0; i < list.length; i++) {
+    const r = list[i] || {};
+    const q = cleanText(r.q, 300);
+    const o = Array.isArray(r.o) ? r.o.map((x) => cleanText(x, 100)) : [];
+    const a = Number(r.a);
+    const sec = Math.round(Number(r.sec) || 20);
+    if (!q) return { error: `第 ${i + 1} 題沒有題目文字` };
+    if (o.length < 2 || o.length > 4 || o.some((x) => !x)) return { error: `第 ${i + 1} 題選項需 2–4 個且不可空白` };
+    if (!Number.isInteger(a) || a < 0 || a >= o.length) return { error: `第 ${i + 1} 題答案不正確` };
+    if (sec < 5 || sec > 120) return { error: `第 ${i + 1} 題秒數需在 5–120 之間` };
+    qs.push({ q, o, a, sec });
+  }
+  return { game: { mode, streak, qs } };
+}
+
+// ---------- Worker 入口 ----------
+export default {
+  async fetch(req, env) {
+    const url = new URL(req.url);
+    const cors = corsHeaders(req, env);
+
+    if (url.pathname.startsWith("/api/")) {
+      if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
+      if (url.pathname === "/api/health") return json({ ok: true }, 200, cors);
+
+      if (url.pathname === "/api/games" && req.method === "POST") {
+        if (!env.HOST_PASSWORD) return json({ error: "伺服器尚未設定主持人密碼（HOST_PASSWORD）" }, 500, cors);
+        const pw = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+        if (!safeEqual(pw, env.HOST_PASSWORD)) return json({ error: "主持人密碼錯誤" }, 401, cors);
+        let body;
+        try { body = await req.json(); } catch { return json({ error: "格式錯誤" }, 400, cors); }
+        const v = validateGame(body);
+        if (v.error) return json({ error: v.error }, 400, cors);
+        for (let i = 0; i < 8; i++) {
+          const pin = String(100000 + randInt(900000));
+          const stub = env.GAME.get(env.GAME.idFromName(pin));
+          const r = await stub.init(pin, v.game);
+          if (r.ok) return json({ pin, hostKey: r.hostKey }, 200, cors);
+        }
+        return json({ error: "無法產生 PIN，請再試一次" }, 503, cors);
+      }
+      return json({ error: "not found" }, 404, cors);
+    }
+
+    const m = url.pathname.match(/^\/ws\/(\d{6})$/);
+    if (m) {
+      if (req.headers.get("Upgrade") !== "websocket") return new Response("需要 WebSocket", { status: 426 });
+      const stub = env.GAME.get(env.GAME.idFromName(m[1]));
+      return stub.fetch(req);
+    }
+
+    if (env.ASSETS) return env.ASSETS.fetch(req);
+    return new Response("Not found", { status: 404 });
+  },
+};
+
+// ---------- 一場遊戲 ----------
+// 儲存：'meta' = 遊戲設定與進度；'p:<id>' = 每位玩家（暱稱、分數、本題作答）
+// WebSocket attachment：{ r: 'h' } 主持人；{ r: 'p', pid } 玩家
+export class Game extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.meta = null;
+    this.players = new Map(); // id -> player
+    this.byTok = new Map();   // token -> id
+    this.ansCount = null;     // 本題作答人數（記憶體快取，休眠後重算）
+    // 心跳 ping/pong 由平台自動回覆，不會喚醒物件、不計費
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
+    ctx.blockConcurrencyWhile(async () => {
+      const all = await ctx.storage.list();
+      for (const [k, v] of all) {
+        if (k === "meta") this.meta = v;
+        else if (k.startsWith("p:")) { this.players.set(v.id, v); this.byTok.set(v.tok, v.id); }
+      }
+    });
+  }
+
+  // 由 Worker 以 RPC 呼叫：建立遊戲
+  async init(pin, game) {
+    if (this.meta) return { ok: false };
+    const now = Date.now();
+    this.meta = {
+      pin, hostKey: randomId(24), mode: game.mode, streak: game.streak, qs: game.qs,
+      phase: "lobby", qi: -1, qStart: 0, qEnd: 0, created: now,
+      cleanupAt: now + CLEANUP_AFTER_CREATE_MS, lastRv: null, fin: null,
+    };
+    await this.ctx.storage.put("meta", this.meta);
+    await this.scheduleAlarm();
+    return { ok: true, hostKey: this.meta.hostKey };
+  }
+
+  async fetch(req) {
+    const url = new URL(req.url);
+    const pair = new WebSocketPair();
+    const [client, server] = Object.values(pair);
+    const role = url.searchParams.get("role") === "host" ? "h" : "p";
+    this.ctx.acceptWebSocket(server, [role]);
+    server.serializeAttachment({ r: null });
+    if (!this.meta) {
+      server.send(JSON.stringify({ t: "err", code: "nopin", msg: "找不到這個 PIN，請確認大螢幕上的號碼" }));
+      server.close(4004, "no game");
+    }
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  // ---- 傳送工具 ----
+  sockets(tag) { return this.ctx.getWebSockets(tag); }
+  send(ws, obj) { try { ws.send(typeof obj === "string" ? obj : JSON.stringify(obj)); } catch {} }
+  toHosts(obj) {
+    const s = JSON.stringify(obj);
+    for (const ws of this.sockets("h")) if (ws.deserializeAttachment()?.r === "h") this.send(ws, s);
+  }
+  toPlayers(obj) {
+    const s = JSON.stringify(obj);
+    for (const ws of this.sockets("p")) if (ws.deserializeAttachment()?.pid) this.send(ws, s);
+  }
+  activePlayers() { return [...this.players.values()].filter((p) => !p.kicked); }
+  connectedPlayerCount() {
+    let n = 0;
+    for (const ws of this.sockets("p")) if (ws.deserializeAttachment()?.pid) n++;
+    return n;
+  }
+
+  // ---- WebSocket 事件（Hibernation API）----
+  async webSocketMessage(ws, raw) {
+    if (typeof raw !== "string" || raw.length > 4000) return;
+    let m;
+    try { m = JSON.parse(raw); } catch { return; }
+    if (!this.meta) return;
+    const att = ws.deserializeAttachment() || {};
+    if (m.t === "host") return this.onHostAuth(ws, m);
+    if (m.t === "join") return this.onJoin(ws, m);
+    if (att.r === "h") return this.onHostCmd(m);
+    if (att.r === "p" && m.t === "ans") return this.onAnswer(ws, att.pid, m);
+  }
+  async webSocketClose(ws, code) {
+    try { ws.close(1000, "bye"); } catch {}
+  }
+  async webSocketError(ws) {
+    try { ws.close(1011, "error"); } catch {}
+  }
+
+  // ---- 主持人 ----
+  onHostAuth(ws, m) {
+    if (!safeEqual(m.key || "", this.meta.hostKey)) {
+      this.send(ws, { t: "err", code: "auth", msg: "主持人金鑰錯誤" });
+      ws.close(4003, "auth");
+      return;
+    }
+    ws.serializeAttachment({ r: "h" });
+    this.send(ws, this.hostSnapshot());
+  }
+  hostSnapshot() {
+    const M = this.meta;
+    const snap = {
+      t: "st", pin: M.pin, mode: M.mode, n: M.qs.length, ph: M.phase, qi: M.qi,
+      players: this.activePlayers().map((p) => ({ id: p.id, n: p.name })),
+    };
+    if (M.phase === "question") {
+      snap.q = this.hostQuestion();
+      snap.ac = this.getAnsCount();
+    } else if (M.phase === "reveal") {
+      snap.rv = M.lastRv;
+    } else if (M.phase === "end") {
+      snap.fin = M.fin;
+    }
+    return snap;
+  }
+  hostQuestion() {
+    const M = this.meta, q = M.qs[M.qi];
+    return { i: M.qi, n: M.qs.length, q: q.q, o: q.o, sec: q.sec, rem: Math.max(0, M.qEnd - Date.now()) };
+  }
+  async onHostCmd(m) {
+    const M = this.meta;
+    switch (m.t) {
+      case "start":
+      case "next":
+        if (M.phase === "lobby" || M.phase === "reveal") {
+          if (M.qi + 1 < M.qs.length) await this.startQuestion(M.qi + 1);
+          else await this.finish();
+        }
+        break;
+      case "reveal":
+        if (M.phase === "question") await this.reveal();
+        break;
+      case "end":
+        if (M.phase !== "end") await this.finish();
+        break;
+      case "kick":
+        await this.kick(String(m.id || ""));
+        break;
+    }
+  }
+
+  // ---- 玩家 ----
+  async onJoin(ws, m) {
+    const M = this.meta;
+    let p = null;
+    if (m.tok && this.byTok.has(m.tok)) p = this.players.get(this.byTok.get(m.tok));
+    if (p && p.kicked) {
+      this.send(ws, { t: "err", code: "kicked", msg: "主持人已將你移出遊戲" });
+      ws.close(4001, "kicked");
+      return;
+    }
+    if (p) {
+      // 斷線重連：關掉同一位玩家的舊連線
+      for (const o of this.sockets("p")) {
+        if (o !== ws && o.deserializeAttachment()?.pid === p.id) {
+          this.send(o, { t: "err", code: "replaced", msg: "你已在其他視窗登入" });
+          try { o.close(4002, "replaced"); } catch {}
+        }
+      }
+    } else {
+      if (M.phase === "end") {
+        this.send(ws, { t: "err", code: "ended", msg: "這場遊戲已結束" });
+        ws.close(4005, "ended");
+        return;
+      }
+      const name = cleanText(m.name, NAME_MAX);
+      if (!name) return this.send(ws, { t: "err", code: "name", msg: "請輸入暱稱" });
+      const lower = name.toLowerCase();
+      if (this.activePlayers().some((x) => x.name.toLowerCase() === lower)) {
+        return this.send(ws, { t: "err", code: "name", msg: M.mode === "team" ? "這個桌名已有人使用" : "這個暱稱已有人使用，請換一個" });
+      }
+      if (this.activePlayers().length >= MAX_PLAYERS) {
+        this.send(ws, { t: "err", code: "full", msg: "人數已滿" });
+        ws.close(4006, "full");
+        return;
+      }
+      p = { id: randomId(6), tok: randomId(16), name, score: 0, streak: 0, a: null, last: null, joined: Date.now() };
+      this.players.set(p.id, p);
+      this.byTok.set(p.tok, p.id);
+      await this.ctx.storage.put("p:" + p.id, p);
+      this.toHosts({ t: "pj", p: { id: p.id, n: p.name }, cnt: this.activePlayers().length });
+    }
+    ws.serializeAttachment({ r: "p", pid: p.id });
+    this.send(ws, { t: "hi", tok: p.tok, name: p.name, mode: M.mode, sc: p.score, ...this.playerState(p) });
+  }
+
+  playerQuestion() {
+    const M = this.meta, q = M.qs[M.qi];
+    return { i: M.qi, n: M.qs.length, q: q.q, o: q.o, sec: q.sec, rem: Math.max(0, M.qEnd - Date.now()) };
+  }
+  playerState(p) {
+    const M = this.meta;
+    if (M.phase === "question") return { ph: "q", q: this.playerQuestion(), done: !!(p.a && p.a.qi === M.qi) };
+    if (M.phase === "reveal") return { ph: "rv", rv: p.last && p.last.qi === M.qi ? this.playerResult(p) : null };
+    if (M.phase === "end") return { ph: "end", fin: this.playerFinal(p) };
+    return { ph: "lobby" };
+  }
+
+  getAnsCount() {
+    if (this.ansCount === null) {
+      const qi = this.meta.qi;
+      this.ansCount = this.activePlayers().filter((p) => p.a && p.a.qi === qi).length;
+    }
+    return this.ansCount;
+  }
+
+  async onAnswer(ws, pid, m) {
+    const M = this.meta;
+    if (M.phase !== "question" || m.q !== M.qi) return;
+    const p = this.players.get(pid);
+    if (!p || p.kicked) return;
+    if (p.a && p.a.qi === M.qi) return; // 已作答
+    const q = M.qs[M.qi];
+    const c = Number(m.c);
+    if (!Number.isInteger(c) || c < 0 || c >= q.o.length) return;
+    const now = Date.now();
+    if (now > M.qEnd + 500) return; // 超過時間（給 0.5 秒網路寬限）
+    const ms = Math.max(0, Math.min(now - M.qStart, q.sec * 1000));
+    const n = this.getAnsCount();
+    p.a = { qi: M.qi, c, ms };
+    this.ansCount = n + 1;
+    await this.ctx.storage.put("p:" + pid, p);
+    this.send(ws, { t: "ok", q: M.qi });
+    this.toHosts({ t: "ac", n: this.ansCount });
+    // 所有在線玩家都答完 → 提早公布
+    const active = this.activePlayers().length;
+    const allIn = this.ansCount >= active ||
+      (this.ansCount >= (this.connAtStart ?? Infinity) && this.ansCount >= this.connectedPlayerCount());
+    if (allIn) await this.reveal();
+  }
+
+  async startQuestion(qi) {
+    const M = this.meta;
+    const q = M.qs[qi];
+    const now = Date.now();
+    M.phase = "question";
+    M.qi = qi;
+    M.qStart = now;
+    M.qEnd = now + q.sec * 1000;
+    this.ansCount = 0;
+    this.connAtStart = this.connectedPlayerCount();
+    await this.ctx.storage.put("meta", M);
+    await this.scheduleAlarm();
+    const pq = this.playerQuestion();
+    this.toPlayers({ t: "q", q: pq });
+    this.toHosts({ t: "q", q: this.hostQuestion(), ac: 0 });
+  }
+
+  ranking() {
+    return this.activePlayers().sort((a, b) => b.score - a.score || a.joined - b.joined);
+  }
+  assignRanks(list) {
+    let rank = 0, prev = null;
+    list.forEach((p, i) => {
+      if (p.score !== prev) { rank = i + 1; prev = p.score; }
+      p.rk = rank;
+    });
+  }
+  async savePlayers(list) {
+    for (let i = 0; i < list.length; i += 128) {
+      const batch = {};
+      for (const p of list.slice(i, i + 128)) batch["p:" + p.id] = p;
+      await this.ctx.storage.put(batch);
+    }
+  }
+  playerResult(p) {
+    const L = p.last;
+    const q = this.meta.qs[L.qi];
+    return { ok: L.ok, pts: L.pts, sc: p.score, rk: p.rk, of: L.of, st: p.streak, a: L.a, my: L.my, no: q.o.length, at: q.o[L.a] };
+  }
+  playerFinal(p) {
+    return { rk: p.rk, sc: p.score, of: this.activePlayers().length };
+  }
+
+  async reveal() {
+    const M = this.meta;
+    if (M.phase !== "question") return;
+    const qi = M.qi, q = M.qs[qi];
+    M.phase = "reveal";
+    const cnt = new Array(q.o.length).fill(0);
+    const list = this.activePlayers();
+    for (const p of list) {
+      let ok = false, pts = 0, my = null;
+      if (p.a && p.a.qi === qi) {
+        my = p.a.c;
+        cnt[my]++;
+        if (my === q.a) {
+          ok = true;
+          p.streak = (p.streak || 0) + 1;
+          pts = Math.round(1000 * (1 - p.a.ms / (q.sec * 1000) / 2));
+          if (M.streak) pts += Math.min((p.streak - 1) * STREAK_STEP, STREAK_MAX);
+        }
+      }
+      if (!ok) p.streak = 0;
+      p.score += pts;
+      p.last = { qi, ok, pts, my, a: q.a, of: list.length };
+    }
+    const ranked = this.ranking();
+    this.assignRanks(ranked);
+    const top = ranked.slice(0, 5).map((p) => ({ n: p.name, s: p.score }));
+    M.lastRv = { qi, n: M.qs.length, q: q.q, o: q.o, a: q.a, cnt, top, total: list.length, last: qi === M.qs.length - 1 };
+    await this.ctx.storage.put("meta", M);
+    await this.savePlayers(list);
+    await this.scheduleAlarm();
+    this.toHosts({ t: "rv", rv: M.lastRv });
+    // 個人結果只送給本人
+    for (const ws of this.sockets("p")) {
+      const pid = ws.deserializeAttachment()?.pid;
+      const p = pid && this.players.get(pid);
+      if (p && !p.kicked && p.last) this.send(ws, { t: "rv", rv: this.playerResult(p) });
+    }
+  }
+
+  async finish() {
+    const M = this.meta;
+    if (M.phase === "question") await this.reveal();
+    M.phase = "end";
+    const ranked = this.ranking();
+    this.assignRanks(ranked);
+    M.fin = { top: ranked.slice(0, 5).map((p) => ({ n: p.name, s: p.score })), total: ranked.length };
+    M.cleanupAt = Date.now() + CLEANUP_AFTER_END_MS;
+    await this.ctx.storage.put("meta", M);
+    await this.savePlayers(ranked);
+    await this.scheduleAlarm();
+    this.toHosts({ t: "fin", fin: M.fin });
+    for (const ws of this.sockets("p")) {
+      const pid = ws.deserializeAttachment()?.pid;
+      const p = pid && this.players.get(pid);
+      if (p && !p.kicked) this.send(ws, { t: "fin", fin: this.playerFinal(p) });
+    }
+  }
+
+  async kick(id) {
+    const p = this.players.get(id);
+    if (!p || p.kicked) return;
+    p.kicked = true;
+    if (this.ansCount !== null && p.a && p.a.qi === this.meta.qi) this.ansCount--;
+    await this.ctx.storage.put("p:" + id, p);
+    for (const ws of this.sockets("p")) {
+      if (ws.deserializeAttachment()?.pid === id) {
+        this.send(ws, { t: "err", code: "kicked", msg: "主持人已將你移出遊戲" });
+        try { ws.close(4001, "kicked"); } catch {}
+      }
+    }
+    this.toHosts({ t: "pl", id, cnt: this.activePlayers().length });
+  }
+
+  // ---- 計時：用 Alarm（不用 setTimeout，物件才能休眠）----
+  async scheduleAlarm() {
+    const M = this.meta;
+    if (!M) return;
+    let t = M.cleanupAt;
+    if (M.phase === "question") t = Math.min(t, M.qEnd);
+    await this.ctx.storage.setAlarm(t);
+  }
+  async alarm() {
+    const M = this.meta;
+    if (!M) return;
+    const now = Date.now();
+    if (now >= M.cleanupAt) {
+      for (const ws of this.ctx.getWebSockets()) {
+        this.send(ws, { t: "err", code: "ended", msg: "這場遊戲已結束" });
+        try { ws.close(4005, "cleanup"); } catch {}
+      }
+      await this.ctx.storage.deleteAll();
+      this.meta = null;
+      this.players.clear();
+      this.byTok.clear();
+      return;
+    }
+    if (M.phase === "question" && now >= M.qEnd - 50) await this.reveal();
+    else await this.scheduleAlarm();
+  }
+}
