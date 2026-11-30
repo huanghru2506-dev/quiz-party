@@ -154,9 +154,10 @@ console.log("最終前 3 名：", fin.fin.top.slice(0, 3).map((t) => `${t.n} ${t
 
 // 檢查：每個玩家的最終分數與名次一致
 const finals = bots.filter((b) => b.final);
-const sorted = [...finals].sort((a, b) => b.final.sc - a.final.sc);
+// 名次不重複：依名次排序後應為 1..N，且分數不遞增
+const sorted = [...finals].sort((a, b) => a.final.rk - b.final.rk);
 let rankErrors = 0;
-sorted.forEach((b, i) => { if (i > 0 && b.final.sc === sorted[i - 1].final.sc ? b.final.rk !== sorted[i - 1].final.rk : b.final.rk !== i + 1) rankErrors++; });
+sorted.forEach((b, i) => { if (b.final.rk !== i + 1 || (i > 0 && b.final.sc > sorted[i - 1].final.sc)) rankErrors++; });
 
 console.log("\n====== 結果 ======");
 console.log("WebSocket 連線：     ", summary("connect"));

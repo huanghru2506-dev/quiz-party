@@ -196,10 +196,11 @@
     $("#fLabel").textContent = mode === "team" ? "你們這桌的名次" : "你的名次";
     $("#fRank").textContent = (f.rk === 1 ? "🥇 " : f.rk === 2 ? "🥈 " : f.rk === 3 ? "🥉 " : "") + `第 ${f.rk} 名`;
     $("#fScore").textContent = `${f.sc} 分（共 ${f.of} ${mode === "team" ? "桌" : "人"}）`;
-    $("#fMsg").textContent = f.rk <= 3 ? "恭喜得獎！請看大螢幕 🎉" : "謝謝參加，祝壽星生日快樂！🎂";
+    const win = f.rk <= (f.pz || 30);
+    $("#fMsg").textContent = f.rk <= 3 ? "🏆 恭喜得獎！請看大螢幕" : win ? `🎁 恭喜得獎（前 ${f.pz || 30} 名）！請保留此畫面，依主持人說明領獎` : "謝謝參加，祝壽星生日快樂！🎂";
     setScore(f.sc);
     show("sFinal");
-    if (f.rk <= 3) Confetti.rain(4); else Confetti.burst({ count: 60 });
+    if (win) Confetti.rain(4); else Confetti.burst({ count: 60 });
   }
 
   // ---------- 加入 ----------

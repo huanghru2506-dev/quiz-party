@@ -95,7 +95,7 @@
       const r = await fetch(API + "/api/games", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: "Bearer " + pw },
-        body: JSON.stringify({ mode, streak: $("#streak").checked, questions, note: $("#note").value.trim() }),
+        body: JSON.stringify({ mode, streak: $("#streak").checked, questions, note: $("#note").value.trim(), pz: Number($("#pz").value) || 30 }),
       });
       const data = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(data.error || "建立失敗（" + r.status + "）");
@@ -149,6 +149,7 @@
   function startHost() {
     $("#host").classList.remove("setup-mode");
     $("#btnPlayers").classList.remove("hidden");
+    $("#btnExport").classList.remove("hidden");
     $("#btnEnd").classList.remove("hidden");
     renderLobbyInfo();
     renderValues();
@@ -198,6 +199,7 @@
         if (nx && nx.m > 1) { Sound.play("multiplier"); Confetti.burst({ count: 60, y: 0.8 }); }
         break;
       case "fin": showFinal(m.fin, true); break;
+      case "export": downloadCsv(m.pin, m.rows); break;
       case "err":
         toast(m.msg, 5000);
         if (m.code === "auth" || m.code === "nopin" || m.code === "ended") {
@@ -242,7 +244,7 @@
     g.fillStyle = "#5B6478"; g.font = font(40, 800); g.fillText("遊戲 PIN", W / 2, 1035);
     g.fillStyle = "#E60A14"; g.font = font(130); g.fillText(game.pin, W / 2, 1160);
     g.fillStyle = "#fff"; g.font = font(44, 800);
-    g.fillText("📱 手機相機掃描 → 輸入暱稱 → 等待開始", W / 2, 1285);
+    g.fillText("📱 掃描 → 輸入【工號＋名稱】→ 等待開始", W / 2, 1285);
     g.font = font(32, 600); g.fillStyle = "rgba(255,255,255,.85)";
     g.fillText(url.host + url.pathname.replace(/index\.html$/, ""), W / 2, 1340);
     // 四個核心價值
@@ -263,7 +265,7 @@
   }
   function inviteText() {
     const url = playerUrl().href;
-    return `【慶生搶答 🎂】${game.note ? game.note : ""}\n用手機打開連結就能加入（可以先加入，活動當天再打開同一個連結就會自動回到遊戲）：\n${url}\n遊戲 PIN：${game.pin}\n只需要暱稱，不收集任何個人資料。`;
+    return `【慶生搶答 🎂】${game.note ? game.note : ""}\n用手機打開連結就能加入（可以先加入，活動當天再打開同一個連結就會自動回到遊戲）：\n${url}\n遊戲 PIN：${game.pin}\n暱稱請用【工號＋喜歡的名稱】（例：A1234 小美），得獎時才找得到你 🎁`;
   }
   $("#btnPoster").addEventListener("click", () => makePoster().catch((e) => toast("海報產生失敗：" + e.message)));
   $("#btnInvite").addEventListener("click", async () => {
@@ -529,6 +531,9 @@
     }
     $("#rest").innerHTML = "";
     $("#btnEnd").classList.add("hidden");
+    const more = (fin.more || []).length;
+    $("#btnMore").textContent = `🎁 得獎名單 第 6–${5 + more} 名 ▶`;
+    $("#btnMore").classList.toggle("hidden", !more);
     go("sFinal");
     const showStep = (idx) => { const s = steps[idx]; if (s) { s.classList.remove("hide"); s.classList.add("pop"); } };
     if (!animate) { renderBoard($("#rest"), fin.top.slice(3), 3); Confetti.rain(2); return; }
@@ -548,7 +553,51 @@
     }, t + 2500));
   }
 
+  // ---------- 得獎名單第二頁（第 6 名～得獎名次） ----------
+  function showWinners() {
+    const fin = lastFin;
+    if (!fin) return;
+    // 頒獎台動畫還沒跑完就切過來：停止動畫，回去時直接顯示完整頒獎台
+    finTimers.forEach(clearTimeout); finTimers = [];
+    document.querySelectorAll("#podium .step.hide").forEach((s) => s.classList.remove("hide"));
+    renderBoard($("#rest"), fin.top.slice(3), 3);
+    const list = fin.more || [];
+    const last = 5 + list.length;
+    $("#wTitle").textContent = `🎁 得獎名單　第 6–${last} 名`;
+    const g = $("#wGrid");
+    g.innerHTML = "";
+    g.style.gridTemplateRows = `repeat(${Math.max(1, Math.ceil(list.length / 3))}, auto)`;
+    list.forEach((p, i) => {
+      const row = el("div", { class: "wr" }, el("span", { class: "rk", text: i + 6 }), el("span", { class: "nm", text: p.n }), el("span", { class: "sc", text: p.s }));
+      row.style.animationDelay = (i * 0.04) + "s";
+      g.append(row);
+    });
+    go("sWinners");
+    Sound.play("reveal");
+    Confetti.burst({ count: 90, y: 0.2 });
+  }
+
+  // ---------- 下載完整排名（CSV，Excel 可直接開） ----------
+  function requestExport() {
+    if (!conn || !conn.send({ t: "export" })) toast("連線中斷，請稍候再試");
+  }
+  function downloadCsv(pin, rows) {
+    const esc = (v) => { const s = String(v ?? ""); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+    const head = ["名次", "暱稱（工號＋名稱）", "總分", "答對題數", "作答題數", "答對題平均作答秒數"];
+    const csv = "﻿" + [head, ...rows].map((r) => r.map(esc).join(",")).join("\r\n");
+    const d = new Date(), pad = (n) => String(n).padStart(2, "0");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    a.download = `慶生搶答_完整排名_PIN${pin}_${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    toast(`已下載完整排名（${rows.length} 人）`);
+  }
+
   // ---------- 按鈕 ----------
+  $("#btnMore").addEventListener("click", showWinners);
+  $("#btnBack").addEventListener("click", () => go("sFinal"));
+  ["#btnExport", "#btnExport2", "#btnExport3"].forEach((s) => $(s).addEventListener("click", requestExport));
   $("#btnStart").addEventListener("click", () => conn.send({ t: "start" }));
   $("#btnReveal").addEventListener("click", () => conn.send({ t: "reveal" }));
   $("#btnNext").addEventListener("click", () => conn.send({ t: "next" }));

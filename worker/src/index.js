@@ -3,10 +3,10 @@
 import { DurableObject } from "cloudflare:workers";
 
 const MAX_PLAYERS = 600;
-const NAME_MAX = 16;
+const NAME_MAX = 20; // 工號＋暱稱
 const MAX_QUESTIONS = 100;
 const CLEANUP_AFTER_CREATE_MS = 30 * 24 * 3600 * 1000; // 建立（或重置）後 30 天自動刪除，可提前發 QR code
-const CLEANUP_AFTER_END_MS = 6 * 3600 * 1000;     // 結束後 6 小時自動刪除
+const CLEANUP_AFTER_END_MS = 7 * 24 * 3600 * 1000; // 結束後保留 7 天（可下載完整排名），之後自動刪除
 const STREAK_STEP = 100;   // 連續答對加成：第 2 題起每題 +100
 const STREAK_MAX = 500;    // 加成上限
 const LEAD_MS = 3000;      // 每題開始前的「準備」時間
@@ -77,7 +77,8 @@ function validateGame(body) {
     const v = Number.isInteger(r.v) && r.v >= 0 && r.v <= 3 ? r.v : -1; // 核心價值 0–3，-1 = 無
     qs.push({ q, o, a, sec, m, v });
   }
-  return { game: { mode, streak, qs, note: cleanText(body.note, 60) } };
+  const pz = Math.min(200, Math.max(5, Math.round(Number(body.pz) || 30))); // 得獎名次
+  return { game: { mode, streak, qs, note: cleanText(body.note, 60), pz } };
 }
 
 // ---------- Worker 入口 ----------
@@ -165,7 +166,7 @@ export class Game extends DurableObject {
     if (this.meta) return { ok: false };
     const now = Date.now();
     this.meta = {
-      pin, hostKey: randomId(24), mode: game.mode, streak: game.streak, qs: game.qs, note: game.note || "",
+      pin, hostKey: randomId(24), mode: game.mode, streak: game.streak, qs: game.qs, note: game.note || "", pz: game.pz || 30,
       phase: "lobby", qi: -1, qStart: 0, qEnd: 0, created: now,
       cleanupAt: now + CLEANUP_AFTER_CREATE_MS, lastRv: null, fin: null,
     };
@@ -255,7 +256,7 @@ export class Game extends DurableObject {
     const att = ws.deserializeAttachment() || {};
     if (m.t === "host") return this.onHostAuth(ws, m);
     if (m.t === "join") return this.onJoin(ws, m);
-    if (att.r === "h") return this.onHostCmd(m);
+    if (att.r === "h") return this.onHostCmd(m, ws);
     if (att.r === "p" && m.t === "ans") return this.onAnswer(ws, att.pid, m);
   }
   async webSocketClose(ws, code) {
@@ -303,7 +304,7 @@ export class Game extends DurableObject {
     const M = this.meta, q = M.qs[M.qi + 1];
     return q ? { i: M.qi + 1, m: q.m || 1, v: q.v ?? -1 } : null;
   }
-  async onHostCmd(m) {
+  async onHostCmd(m, ws) {
     const M = this.meta;
     switch (m.t) {
       case "start":
@@ -324,6 +325,9 @@ export class Game extends DurableObject {
         break;
       case "reset":
         await this.resetGame();
+        break;
+      case "export":
+        this.send(ws, { t: "export", pin: M.pin, rows: this.exportRows() });
         break;
       case "mult": {
         // 主持人在題目開始前調整「下一題」的倍數，並預告給所有人
@@ -459,16 +463,21 @@ export class Game extends DurableObject {
     this.toHosts({ t: "q", q: this.hostQuestion(), ac: 0 });
   }
 
+  // 排名：總分高者在前；同分時「答對題目的作答總時間」較短者在前；再相同則先加入者在前 → 名次不重複
   ranking() {
-    return this.activePlayers().sort((a, b) => b.score - a.score || a.joined - b.joined);
+    return this.activePlayers().sort((a, b) => b.score - a.score || (a.tms || 0) - (b.tms || 0) || a.joined - b.joined);
   }
   assignRanks(list) {
-    let rank = 0, prev = null;
     list.forEach((p, i) => {
-      if (p.score !== prev) { rank = i + 1; prev = p.score; }
       p.prk = p.rk || null; // 上一次的名次，用來顯示 ↑↓
-      p.rk = rank;
+      p.rk = i + 1;
     });
+  }
+  // 完整排名（給主持人下載）
+  exportRows() {
+    const ranked = this.ranking();
+    if (this.meta.phase === "lobby") this.assignRanks(ranked);
+    return ranked.map((p, i) => [i + 1, p.name, p.score, p.nc || 0, p.na || 0, p.nc ? Math.round((p.tms || 0) / p.nc / 100) / 10 : ""]);
   }
   async savePlayers(list) {
     for (let i = 0; i < list.length; i += 128) {
@@ -486,7 +495,7 @@ export class Game extends DurableObject {
     };
   }
   playerFinal(p) {
-    return { rk: p.rk, sc: p.score, of: this.activePlayers().length };
+    return { rk: p.rk, sc: p.score, of: this.activePlayers().length, pz: this.meta.pz || 30 };
   }
 
   async reveal() {
@@ -501,8 +510,11 @@ export class Game extends DurableObject {
       if (p.a && p.a.qi === qi) {
         my = p.a.c;
         cnt[my]++;
+        p.na = (p.na || 0) + 1; // 作答題數
         if (my === q.a) {
           ok = true;
+          p.nc = (p.nc || 0) + 1;            // 答對題數
+          p.tms = (p.tms || 0) + p.a.ms;     // 答對題目的作答總時間（同分比較用）
           p.streak = (p.streak || 0) + 1;
           // 倍數只乘在答題分數上，連續答對加成不加倍
           pts = Math.round(1000 * (1 - p.a.ms / (q.sec * 1000) / 2)) * (q.m || 1);
@@ -535,7 +547,12 @@ export class Game extends DurableObject {
     M.phase = "end";
     const ranked = this.ranking();
     this.assignRanks(ranked);
-    M.fin = { top: ranked.slice(0, 5).map((p) => ({ n: p.name, s: p.score })), total: ranked.length };
+    const pz = M.pz || 30;
+    M.fin = {
+      top: ranked.slice(0, 5).map((p) => ({ n: p.name, s: p.score })),
+      more: ranked.slice(5, pz).map((p) => ({ n: p.name, s: p.score })), // 第 6 名～得獎名次
+      pz, total: ranked.length,
+    };
     M.cleanupAt = Date.now() + CLEANUP_AFTER_END_MS;
     await this.ctx.storage.put("meta", M);
     await this.savePlayers(ranked);

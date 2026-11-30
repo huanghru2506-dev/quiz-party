@@ -15,6 +15,7 @@
     <div class="tools">
       <span id="connState" class="hidden" style="color:#FFD34D;font-weight:800">⚠ 連線中斷，重新連線中…</span>
       <button class="btn small" id="btnSound">🔇 開啟音效</button>
+      <button class="btn small hidden" id="btnExport">⬇ 下載排名</button>
       <button class="btn small hidden" id="btnPlayers">名單 / 踢人</button>
       <button class="btn small hidden" id="btnEnd">結束遊戲</button>
       <button class="btn small" id="btnFull">全螢幕</button>
@@ -59,9 +60,15 @@
               <div class="seg"><label><input type="checkbox" id="streak" checked> 第 2 題起每連對一題 +100（上限 +500）</label></div>
             </div>
           </div>
-          <div style="margin-top:14px">
-            <label for="note">活動說明（選填，會顯示在 QR 海報和同仁手機上）</label>
-            <input class="field" id="note" maxlength="60" placeholder="例如：12/18（五）11:30 慶生會">
+          <div class="row" style="margin-top:14px;grid-template-columns:2fr 1fr">
+            <div>
+              <label for="note">活動說明（選填，會顯示在 QR 海報和同仁手機上）</label>
+              <input class="field" id="note" maxlength="60" placeholder="例如：12/18（五）11:30 慶生會">
+            </div>
+            <div>
+              <label for="pz">得獎名次（前幾名）</label>
+              <input class="field" id="pz" type="number" min="5" max="200" value="30">
+            </div>
           </div>
         </div>
         <div class="card">
@@ -150,11 +157,24 @@
       <h1 class="winners-title">🎉 恭喜得獎 🎉</h1>
       <div class="podium" id="podium"></div>
       <div class="board" style="max-width:640px;margin:10px auto 0;width:100%"><ol id="rest"></ol></div>
-      <div style="display:flex;justify-content:flex-end;gap:12px">
+      <div style="display:flex;justify-content:flex-end;gap:12px;flex-wrap:wrap">
+        <button class="btn gold" id="btnMore">🎁 得獎名單 第 6–30 名 ▶</button>
+        <button class="btn ghost" id="btnExport2">⬇ 下載完整排名</button>
         <button class="btn ghost" id="btnReplay">再揭曉一次</button>
         <button class="btn ghost" id="btnReset2">↺ 重置（同一個 PIN 再玩）</button>
         <button class="btn ghost" id="btnNew">開新的一場</button>
       </div>
+    </section>
+    <!-- 得獎名單第二頁：第 6 名～得獎名次 -->
+    <section data-screen id="sWinners" class="hidden" style="display:flex;flex-direction:column;gap:14px">
+      <div class="qhead">
+        <h1 class="winners-title" style="font-size:2.6rem" id="wTitle">🎁 得獎名單</h1>
+        <div style="display:flex;gap:10px">
+          <button class="btn ghost" id="btnBack">◀ 回前 5 名</button>
+          <button class="btn ghost" id="btnExport3">⬇ 下載完整排名</button>
+        </div>
+      </div>
+      <div class="wgrid" id="wGrid"></div>
     </section>
   </main>
 </div>
