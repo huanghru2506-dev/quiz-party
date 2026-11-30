@@ -3,6 +3,15 @@ const API = (window.QUIZ_BACKEND || location.origin).replace(/\/$/, "");
 const WS_BASE = API.replace(/^http/, "ws");
 const FATAL = new Set(["kicked", "nopin", "ended", "auth", "replaced", "full"]);
 const LETTERS = ["A", "B", "C", "D"];
+// 四個核心價值（順序 = 題目檔裡的編號 0–3）
+const VALUES = [
+  { key: "speed", name: "速度", animal: "海豚", emoji: "🐬", img: "speed", color: "#1C7ED6" },
+  { key: "execution", name: "執行力", animal: "鮭魚", emoji: "🐟", img: "execution", color: "#0B8A6E" },
+  { key: "ownership", name: "當責", animal: "企鵝", emoji: "🐧", img: "ownership", color: "#E08A00" },
+  { key: "learning", name: "持續學習", animal: "寄居蟹", emoji: "🦀", img: "learning", color: "#E8590C" },
+];
+const valueOf = (v) => (v >= 0 && v < VALUES.length ? VALUES[v] : null);
+const pick = (arr) => arr[(Math.random() * arr.length) | 0];
 
 const $ = (sel) => document.querySelector(sel);
 function el(tag, attrs = {}, ...kids) {

@@ -38,6 +38,14 @@ function parseAnswer(raw, opts) {
   return byText; // -1 = 找不到
 }
 
+// 核心價值：空白 → -1；看不懂 → -2
+function valueIndex(raw) {
+  const s = String(raw ?? "").trim();
+  if (!s) return -1;
+  const i = VALUES.findIndex((v) => v.name === s || v.key === s.toLowerCase() || v.animal === s);
+  return i >= 0 ? i : -2;
+}
+
 function normalize(list, defSec) {
   const out = [], errs = [];
   list.forEach((r, idx) => {
@@ -50,7 +58,12 @@ function normalize(list, defSec) {
     if (o.length < 2 || o.length > 4) return errs.push(`第 ${n} 題：選項要 2–4 個`);
     if (a < 0 || a >= o.length) return errs.push(`第 ${n} 題：看不懂答案「${r.a}」（請填 A、B、C、D）`);
     if (!(sec >= 5 && sec <= 120)) return errs.push(`第 ${n} 題：秒數要在 5–120 之間`);
-    out.push({ q, o, a, sec: Math.round(sec) });
+    const mRaw = String(r.m ?? "").trim().replace(/^[x×X＊*]/, "");
+    const m = mRaw === "" ? 1 : Number(mRaw);
+    if (![1, 2, 3].includes(m)) return errs.push(`第 ${n} 題：倍數只能是 1、2、3（看到「${r.m}」）`);
+    const v = valueIndex(r.v);
+    if (v === -2) return errs.push(`第 ${n} 題：看不懂核心價值「${r.v}」（請填 速度／執行力／當責／持續學習）`);
+    out.push({ q, o, a, sec: Math.round(sec), m, v });
   });
   return { questions: out, errors: errs };
 }
@@ -66,10 +79,10 @@ function parseQuestionFile(name, buf, defSec) {
     return normalize(list.map((r) => {
       const o = r.options || r.o || [];
       const ans = r.answer ?? r.a;
-      return { q: r.question ?? r.q, o, a: typeof ans === "number" ? ans : ans, rawIndex: typeof ans === "number", sec: r.seconds ?? r.sec };
+      return { q: r.question ?? r.q, o, a: ans, rawIndex: typeof ans === "number", sec: r.seconds ?? r.sec, m: r.multiplier ?? r.m, v: r.value ?? r.v };
     }), defSec);
   }
   let rows = parseCSV(text);
   if (rows.length && /題目|question/i.test(rows[0][0] || "")) rows = rows.slice(1);
-  return normalize(rows.map((c) => ({ q: c[0], o: [c[1], c[2], c[3], c[4]], a: c[5], sec: c[6] })), defSec);
+  return normalize(rows.map((c) => ({ q: c[0], o: [c[1], c[2], c[3], c[4]], a: c[5], sec: c[6], m: c[7], v: c[8] })), defSec);
 }

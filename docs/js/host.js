@@ -2,9 +2,53 @@
 (() => {
   let questions = null, conn = null, game = null; // game = { pin, hostKey, mode }
   const players = new Map(); // id -> name
-  let curQ = null;
-  const clock = new Countdown((s) => { $("#clock").textContent = s; });
+  let screen = "sSetup", nx = null, lastFin = null;
   const HOST_KEY = "qp_host";
+  const imgUrl = (v, size = "big") => `img/${size}/${v.img}.jpg`;
+
+  // ---------- 背景圖 ----------
+  const bgLayers = [...document.querySelectorAll("#bg div")];
+  let bgIdx = 0, bgCurrent = "", cycleTimer = null, cycleI = 0;
+  function setBg(url) {
+    if (url === bgCurrent) return;
+    bgCurrent = url;
+    const next = bgLayers[1 - bgIdx];
+    next.style.backgroundImage = url ? `url("${url}")` : "none";
+    next.classList.add("on");
+    bgLayers[bgIdx].classList.remove("on");
+    bgIdx = 1 - bgIdx;
+  }
+  function cycleBg(on) {
+    clearInterval(cycleTimer);
+    if (!on) return;
+    const go = () => setBg(imgUrl(VALUES[cycleI++ % 4]));
+    go();
+    cycleTimer = setInterval(go, 6000);
+  }
+  function bgForValue(v) {
+    const val = valueOf(v);
+    if (val) { cycleBg(false); setBg(imgUrl(val)); } else cycleBg(true);
+  }
+  VALUES.forEach((v) => { const i = new Image(); i.src = imgUrl(v); }); // 預先載入
+
+  // ---------- 音效開關 ----------
+  function renderSoundBtn() {
+    const b = $("#btnSound");
+    b.textContent = Sound.isOn() ? "🔊 音效開" : "🔇 開啟音效";
+    b.classList.toggle("on", Sound.isOn());
+  }
+  $("#btnSound").addEventListener("click", () => {
+    Sound.enable(!Sound.isOn());
+    renderSoundBtn();
+    if (Sound.isOn()) musicFor(screen);
+  });
+  function musicFor(s) {
+    if (s === "sLobby") Sound.startLoop("lobby");
+    else if (s === "sQuestion" && !$("#ready").classList.contains("hidden")) Sound.stopLoop();
+    else if (s === "sQuestion") Sound.startLoop("think");
+    else Sound.stopLoop();
+  }
+  function go(s) { screen = s; show(s); musicFor(s); }
 
   // ---------- 建立遊戲 ----------
   try { $("#pw").value = sessionStorage.getItem("qp_pw") || ""; } catch {}
@@ -16,11 +60,13 @@
     const box = $("#qList");
     box.innerHTML = "";
     if (res.questions.length) {
-      const t = el("table", {}, el("tr", {}, el("th", { text: "#" }), el("th", { text: "題目" }), el("th", { text: "選項" }), el("th", { text: "秒" })));
+      const t = el("table", {}, el("tr", {}, ...["#", "核心價值", "題目", "選項", "秒", "倍數"].map((h) => el("th", { text: h }))));
       res.questions.forEach((q, i) => {
         const opts = el("td");
         q.o.forEach((o, j) => opts.append(el("span", { class: j === q.a ? "ans" : "", text: `${optLabel(j, q.o.length)}. ${o}${j === q.a ? " ✔" : ""}　` })));
-        t.append(el("tr", {}, el("td", { text: i + 1 }), el("td", { text: q.q }), opts, el("td", { text: q.sec })));
+        const v = valueOf(q.v);
+        t.append(el("tr", {}, el("td", { text: i + 1 }), el("td", { text: v ? `${v.emoji} ${v.name}` : "—" }), el("td", { text: q.q }), opts,
+          el("td", { text: q.sec }), el("td", { class: q.m > 1 ? "x2" : "", text: "×" + q.m })));
       });
       box.append(t);
     }
@@ -64,7 +110,6 @@
     }
   });
 
-  // 上一場還沒結束 → 可回到遊戲
   const saved = store(HOST_KEY);
   if (saved && saved.pin) {
     $("#resumePin").textContent = saved.pin;
@@ -75,10 +120,13 @@
 
   // ---------- 連線 ----------
   function startHost() {
+    $("#host").classList.remove("setup-mode");
     $("#btnPlayers").classList.remove("hidden");
     $("#btnEnd").classList.remove("hidden");
     renderLobbyInfo();
-    show("sLobby");
+    renderValues();
+    cycleBg(true);
+    go("sLobby");
     conn = new Conn(game.pin, "host", {
       open: () => conn.send({ t: "host", key: game.hostKey }),
       status: (ok) => $("#connState").classList.toggle("hidden", ok),
@@ -87,25 +135,37 @@
     conn.open();
   }
 
+  let joinSoundAt = 0;
   function onMsg(m) {
     switch (m.t) {
-      case "st": // 完整狀態（剛連上或重新連線）
+      case "st":
         game.mode = m.mode;
         players.clear();
         m.players.forEach((p) => players.set(p.id, p.n));
+        nx = m.nx;
         renderPlayers();
         renderLobbyInfo();
+        renderMult();
         if (m.ph === "question") showQuestion(m.q, m.ac);
         else if (m.ph === "reveal") showReveal(m.rv);
-        else if (m.ph === "end") showFinal(m.fin);
-        else show("sLobby");
+        else if (m.ph === "end") showFinal(m.fin, false);
+        else { cycleBg(true); go("sLobby"); }
         break;
-      case "pj": players.set(m.p.id, m.p.n); renderPlayers(m.p); break;
+      case "pj":
+        players.set(m.p.id, m.p.n);
+        renderPlayers(m.p);
+        if (performance.now() - joinSoundAt > 150) { joinSoundAt = performance.now(); Sound.play("join"); }
+        break;
       case "pl": players.delete(m.id); renderPlayers(); break;
       case "q": showQuestion(m.q, m.ac); break;
       case "ac": $("#aCount").textContent = m.n; break;
       case "rv": showReveal(m.rv); break;
-      case "fin": showFinal(m.fin); break;
+      case "nx":
+        nx = m.nx;
+        renderMult();
+        if (nx && nx.m > 1) { Sound.play("multiplier"); Confetti.burst({ count: 60, y: 0.8 }); }
+        break;
+      case "fin": showFinal(m.fin, true); break;
       case "err":
         toast(m.msg, 5000);
         if (m.code === "auth" || m.code === "nopin" || m.code === "ended") {
@@ -116,7 +176,7 @@
     }
   }
 
-  // ---------- 畫面 ----------
+  // ---------- 等待加入 ----------
   const unit = () => (game.mode === "team" ? "桌" : "人");
 
   function renderLobbyInfo() {
@@ -126,8 +186,17 @@
     $("#joinUrl").textContent = url.host + url.pathname.replace(/index\.html$/, "");
     const qr = $("#qr");
     qr.innerHTML = "";
-    if (window.QRCode) new QRCode(qr, { text: url.href, width: 300, height: 300, colorDark: "#1B2840", colorLight: "#ffffff", correctLevel: QRCode.CorrectLevel.M });
+    if (window.QRCode) new QRCode(qr, { text: url.href, width: 260, height: 260, colorDark: "#15213A", colorLight: "#ffffff", correctLevel: QRCode.CorrectLevel.M });
     else qr.textContent = "（QR code 載入失敗，請用上面的網址）";
+  }
+  function renderValues() {
+    const box = $("#values");
+    box.innerHTML = "";
+    VALUES.forEach((v) => {
+      const pic = el("div", { class: "pic" });
+      pic.style.backgroundImage = `url("${imgUrl(v)}")`;
+      box.append(el("div", { class: "vcard" }, pic, el("div", { class: "nm" }, el("b", { text: `${v.emoji} ${v.name}` }), el("span", { text: v.animal }))));
+    });
   }
 
   let chipTimer = null;
@@ -136,51 +205,169 @@
     $("#pUnit").textContent = unit() + "已加入";
     $("#dCount").textContent = players.size;
     $("#btnStart").disabled = players.size === 0;
-    // 400 人連續加入時，合併成每 300ms 重畫一次
     if (added && chipTimer) return;
     clearTimeout(chipTimer);
     chipTimer = setTimeout(() => {
       chipTimer = null;
       const box = $("#chips");
       box.innerHTML = "";
-      const names = [...players.entries()].reverse().slice(0, 300);
+      const names = [...players.entries()].reverse().slice(0, 200);
       for (const [id, n] of names) box.append(el("button", { class: "chip", text: n, title: "點一下移出", onclick: () => kick(id, n) }));
-      if (players.size > 300) box.append(el("span", { class: "muted", text: `…還有 ${players.size - 300} ${unit()}` }));
+      if (players.size > 200) box.append(el("span", { style: "opacity:.8", text: `…還有 ${players.size - 200} ${unit()}` }));
       renderDrawer();
     }, 300);
   }
-
   function kick(id, name) {
     if (confirm(`要把「${name}」移出遊戲嗎？`)) conn.send({ t: "kick", id });
   }
 
+  // ---------- 下一題倍數（可手動或隨機） ----------
+  let rolling = false;
+  function renderMult() {
+    document.querySelectorAll("[data-mult]").forEach((box) => {
+      box.innerHTML = "";
+      box.classList.toggle("hidden", !nx);
+      if (!nx) return;
+      const v = valueOf(nx.v);
+      box.append(el("span", { class: "lab", text: `下一題（第 ${nx.i + 1} 題）` }));
+      if (v) box.append(el("span", { class: "vchip", style: `background:${v.color}` }, el("span", { class: "ico", text: v.emoji }), v.name));
+      [1, 2, 3].forEach((k) => box.append(el("button", { class: "mb" + (nx.m === k ? " on" : ""), text: "×" + k, onclick: () => !rolling && conn.send({ t: "mult", m: k }) })));
+      box.append(el("button", { class: "mb dice", text: "🎲 隨機", onclick: () => rollMult(box) }));
+      const pv = el("div", { class: "preview" });
+      if (nx.m > 1) pv.append(el("span", { class: "mbanner", style: "font-size:1.5rem;padding:8px 22px", text: `⚡ ${nx.m === 2 ? "雙倍" : "三倍"}分數！` }));
+      else pv.append(el("span", { style: "opacity:.8;font-weight:700", text: "一般分數" }));
+      box.append(pv);
+    });
+  }
+  function rollMult(box) {
+    if (rolling || !nx) return;
+    rolling = true;
+    const pv = box.querySelector(".preview");
+    pv.innerHTML = "";
+    const r = el("span", { class: "roll" });
+    pv.append(r);
+    // 機率：×1 30%、×2 45%、×3 25%
+    const x = Math.random();
+    const result = x < 0.3 ? 1 : x < 0.75 ? 2 : 3;
+    let n = 0, delay = 50;
+    const spin = () => {
+      r.textContent = "×" + ((n++ % 3) + 1);
+      Sound.play("roll");
+      delay *= 1.12;
+      if (delay < 380) setTimeout(spin, delay);
+      else { r.textContent = "×" + result; rolling = false; conn.send({ t: "mult", m: result, fx: true }); }
+    };
+    spin();
+  }
+
+  // ---------- 題目 ----------
+  let qTimer = null, readyTimer = null;
+  function tagsFor(q) {
+    const span = el("span", { style: "display:inline-flex;gap:10px;align-items:center" });
+    const v = valueOf(q.v);
+    if (v) span.append(el("span", { class: "vchip", style: `background:${v.color}` }, el("span", { class: "ico", text: v.emoji }), v.name));
+    if (q.m > 1) span.append(el("span", { class: "mchip", text: `⚡ ×${q.m} 分數` }));
+    return span;
+  }
   function renderOpts(box, q, correct) {
     box.innerHTML = "";
     q.o.forEach((text, i) => {
-      const d = el("div", { class: "opt " + optClass(i, q.o.length) + (correct !== undefined && i !== correct ? " dim" : "") },
-        el("span", { class: "letter", text: optLabel(i, q.o.length) }), el("span", { text }));
+      const cls = "opt " + optClass(i, q.o.length) + (correct !== undefined ? (i === correct ? " right" : " dim") : "");
+      const d = el("div", { class: cls }, el("span", { class: "letter", text: optLabel(i, q.o.length) }), el("span", { text }));
       if (correct === i) d.append(el("span", { class: "tick", text: "✔" }));
       box.append(d);
     });
   }
 
   function showQuestion(q, ac) {
-    curQ = q;
+    clearInterval(qTimer); clearInterval(readyTimer);
+    bgForValue(q.v);
     $("#qNo").textContent = `第 ${q.i + 1} / ${q.n} 題`;
+    const tags = $("#qTags"); tags.innerHTML = ""; tags.append(tagsFor(q));
     $("#qTitle").textContent = q.q;
     $("#aCount").textContent = ac || 0;
-    renderOpts($("#qOpts"), q);
-    clock.start(q.rem);
-    show("sQuestion");
+    $("#qOpts").innerHTML = "";
+    const t0 = performance.now();
+    if (q.lead > 300) {
+      showReady(q, t0);
+      go("sQuestion");
+    } else {
+      $("#ready").classList.add("hidden");
+      go("sQuestion");
+      startQuestionClock(q, t0);
+    }
   }
 
+  function showReady(q, t0) {
+    const v = valueOf(q.v);
+    $("#rdNo").textContent = `第 ${q.i + 1} 題`;
+    const vb = $("#rdValue"); vb.innerHTML = "";
+    if (v) {
+      const pic = el("div", { class: "pic" }); pic.style.backgroundImage = `url("${imgUrl(v)}")`;
+      vb.append(pic, el("span", { text: `${v.emoji} ${v.name}` }));
+    }
+    const mb = $("#rdMult"); mb.innerHTML = "";
+    if (q.m > 1) mb.append(el("span", { class: "mbanner", text: `⚡ ×${q.m} ${q.m === 2 ? "雙倍" : "三倍"}分數 ⚡` }));
+    $("#ready").classList.remove("hidden");
+    ["#rdNo", "#rdValue", "#rdMult"].forEach((s) => { const e = $(s); e.classList.remove("pop"); void e.offsetWidth; e.classList.add("pop"); });
+    Sound.stopLoop();
+    Sound.play(q.m > 1 ? "multiplier" : "whoosh");
+    let last = null;
+    const tick = () => {
+      const left = q.lead - (performance.now() - t0);
+      const s = Math.ceil(left / 1000);
+      if (s !== last && s > 0) {
+        last = s;
+        const n = $("#rdNum"); n.textContent = s; n.classList.remove("pop"); void n.offsetWidth; n.classList.add("pop");
+        Sound.play("count");
+      }
+      if (left <= 0) {
+        clearInterval(readyTimer);
+        $("#ready").classList.add("hidden");
+        Sound.play("go");
+        musicFor(screen);
+        startQuestionClock(q, t0);
+      }
+    };
+    tick();
+    readyTimer = setInterval(tick, 100);
+  }
+
+  function startQuestionClock(q, t0) {
+    renderOpts($("#qOpts"), q);
+    const endAt = t0 + q.rem, total = q.sec * 1000;
+    const ring = $("#ring"), arc = $("#ringArc");
+    let last = null;
+    Sound.setTempo(1);
+    const tick = () => {
+      const left = Math.max(0, endAt - performance.now());
+      const s = Math.ceil(left / 1000);
+      arc.style.strokeDashoffset = 402 * (1 - Math.min(1, left / total));
+      if (s !== last) {
+        last = s;
+        $("#clock").textContent = s;
+        const urgent = s <= 5 && s > 0;
+        ring.classList.toggle("urgent", urgent);
+        arc.style.stroke = urgent ? "#E60A14" : "#FFC233";
+        if (urgent) { Sound.play("tickUrgent"); Sound.setTempo(1.35); }
+        if (s === 0) { Sound.stopLoop(); Sound.play("timeUp"); }
+      }
+      if (left <= 0) clearInterval(qTimer);
+    };
+    tick();
+    qTimer = setInterval(tick, 100);
+  }
+
+  // ---------- 公布答案 ----------
   function showReveal(rv) {
-    clock.stop();
-    $("#rNo").textContent = `第 ${rv.qi + 1} / ${rv.n} 題・答案`;
+    clearInterval(qTimer); clearInterval(readyTimer);
+    $("#ready").classList.add("hidden");
+    bgForValue(rv.v);
+    nx = rv.nx;
+    $("#rNo").textContent = `第 ${rv.qi + 1} / ${rv.n} 題・答案揭曉`;
+    const tags = $("#rTags"); tags.innerHTML = ""; tags.append(tagsFor(rv));
     $("#rTitle").textContent = rv.q;
-    $("#btnNext").textContent = rv.last ? "看最終結果 🏆" : "下一題";
-    const q = { o: rv.o };
-    renderOpts($("#rOpts"), q, rv.a);
+    $("#btnNext").textContent = rv.last ? "看最終結果 🏆" : "下一題 ▶";
     const max = Math.max(1, ...rv.cnt);
     const bars = $("#bars");
     bars.innerHTML = "";
@@ -189,34 +376,65 @@
       fill.style.height = "0%";
       bars.append(el("div", { class: "bar" }, el("div", { class: "num", text: c }), fill,
         el("div", { class: "lab", text: optLabel(i, rv.o.length) + (i === rv.a ? " ✔" : "") })));
-      requestAnimationFrame(() => requestAnimationFrame(() => { fill.style.height = (c / max) * 82 + "%"; }));
+      requestAnimationFrame(() => requestAnimationFrame(() => { fill.style.height = (c / max) * 80 + "%"; }));
     });
     renderBoard($("#top5"), rv.top, 0);
-    show("sReveal");
+    renderMult();
+    go("sReveal");
+    Sound.play("reveal");
+    Confetti.burst({ count: 70, x: 0.3, y: 0.55 });
   }
 
   function renderBoard(ol, list, offset) {
     ol.innerHTML = "";
-    list.forEach((p, i) => ol.append(el("li", {}, el("span", { class: "rk", text: offset + i + 1 }), el("span", { class: "nm", text: p.n }), el("span", { text: p.s }))));
+    list.forEach((p, i) => {
+      const chg = p.d > 0 ? el("span", { class: "up", text: `▲${p.d}` }) : p.d < 0 ? el("span", { class: "down", text: `▼${-p.d}` }) : null;
+      ol.append(el("li", {}, el("span", { class: "rk", text: offset + i + 1 }), el("span", { class: "nm", text: p.n }), chg, el("span", { text: p.s })));
+    });
     if (!list.length && offset === 0) ol.append(el("li", {}, el("span", { class: "nm muted", text: "還沒有人得分" })));
   }
 
-  function showFinal(fin) {
-    clock.stop();
+  // ---------- 頒獎（第 3 → 2 → 1 名依序揭曉） ----------
+  let finTimers = [];
+  function showFinal(fin, animate) {
+    lastFin = fin;
+    clearInterval(qTimer); clearInterval(readyTimer);
+    finTimers.forEach(clearTimeout); finTimers = [];
+    $("#ready").classList.add("hidden");
+    cycleBg(true);
     const pod = $("#podium");
     pod.innerHTML = "";
-    const order = [1, 0, 2]; // 2 名、1 名、3 名
-    for (const idx of order) {
+    const steps = {};
+    for (const idx of [1, 0, 2]) {
       const p = fin.top[idx];
       if (!p) continue;
-      pod.append(el("div", { class: "step p" + (idx + 1) },
+      const st = el("div", { class: "step p" + (idx + 1) + (animate ? " hide" : "") },
+        idx === 0 ? el("div", { class: "crown", text: "👑" }) : null,
         el("div", { class: "who", text: p.n }), el("div", { class: "pts", text: p.s + " 分" }),
-        el("div", { class: "block", text: idx + 1 })));
+        el("div", { class: "block", text: idx + 1 }));
+      steps[idx] = st;
+      pod.append(st);
     }
-    renderBoard($("#rest"), fin.top.slice(3), 3);
+    $("#rest").innerHTML = "";
     $("#btnEnd").classList.add("hidden");
     store(HOST_KEY, null);
-    show("sFinal");
+    go("sFinal");
+    const showStep = (idx) => { const s = steps[idx]; if (s) { s.classList.remove("hide"); s.classList.add("pop"); } };
+    if (!animate) { renderBoard($("#rest"), fin.top.slice(3), 3); Confetti.rain(2); return; }
+    let t = 600;
+    for (const idx of [2, 1]) {
+      if (!steps[idx]) continue;
+      finTimers.push(setTimeout(() => Sound.play("drumroll", 1.4), t));
+      finTimers.push(setTimeout(() => { showStep(idx); Confetti.burst({ count: 50, x: idx === 2 ? 0.65 : 0.35, y: 0.5 }); }, t + 1400));
+      t += 2800;
+    }
+    finTimers.push(setTimeout(() => Sound.play("drumroll", 2.5), t));
+    finTimers.push(setTimeout(() => {
+      showStep(0);
+      Sound.play("fanfare");
+      Confetti.rain(5);
+      renderBoard($("#rest"), fin.top.slice(3), 3);
+    }, t + 2500));
   }
 
   // ---------- 按鈕 ----------
@@ -224,18 +442,20 @@
   $("#btnReveal").addEventListener("click", () => conn.send({ t: "reveal" }));
   $("#btnNext").addEventListener("click", () => conn.send({ t: "next" }));
   $("#btnEnd").addEventListener("click", () => { if (confirm("確定要結束遊戲並公布名次嗎？")) conn.send({ t: "end" }); });
+  $("#btnReplay").addEventListener("click", () => lastFin && showFinal(lastFin, true));
   $("#btnNew").addEventListener("click", () => { if (conn) conn.close(); location.reload(); });
   $("#btnFull").addEventListener("click", () => {
     if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {});
   });
-  // 鍵盤：空白鍵 = 開始 / 顯示答案 / 下一題（方便用簡報筆）
+  // 鍵盤／簡報筆：空白鍵、右鍵、PageDown = 開始 / 顯示答案 / 下一題
   document.addEventListener("keydown", (e) => {
     if (e.target.tagName === "INPUT" || !conn || !$("#drawer").classList.contains("hidden")) return;
     if (e.key !== " " && e.key !== "PageDown" && e.key !== "ArrowRight") return;
     e.preventDefault();
-    if (!$("#sLobby").classList.contains("hidden") && players.size) conn.send({ t: "start" });
-    else if (!$("#sQuestion").classList.contains("hidden")) conn.send({ t: "reveal" });
-    else if (!$("#sReveal").classList.contains("hidden")) conn.send({ t: "next" });
+    if (!$("#ready").classList.contains("hidden")) return;
+    if (screen === "sLobby" && players.size) conn.send({ t: "start" });
+    else if (screen === "sQuestion") conn.send({ t: "reveal" });
+    else if (screen === "sReveal") conn.send({ t: "next" });
   });
 
   // 名單抽屜
@@ -252,5 +472,6 @@
   $("#dClose").addEventListener("click", () => $("#drawer").classList.add("hidden"));
   $("#dSearch").addEventListener("input", renderDrawer);
 
+  renderSoundBtn();
   show("sSetup");
 })();

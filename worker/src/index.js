@@ -9,6 +9,7 @@ const CLEANUP_AFTER_CREATE_MS = 24 * 3600 * 1000; // 建立後 24 小時自動�
 const CLEANUP_AFTER_END_MS = 6 * 3600 * 1000;     // 結束後 6 小時自動刪除
 const STREAK_STEP = 100;   // 連續答對加成：第 2 題起每題 +100
 const STREAK_MAX = 500;    // 加成上限
+const LEAD_MS = 3000;      // 每題開始前的「準備」時間
 
 // ---------- 小工具 ----------
 const enc = new TextEncoder();
@@ -47,6 +48,12 @@ function json(data, status, headers) {
   });
 }
 
+const MULTS = [1, 2, 3];
+function clampMult(x) {
+  const n = Math.round(Number(x) || 1);
+  return MULTS.includes(n) ? n : 1;
+}
+
 // 檢查主持人上傳的題目
 function validateGame(body) {
   if (!body || typeof body !== "object") return { error: "格式錯誤" };
@@ -66,7 +73,9 @@ function validateGame(body) {
     if (o.length < 2 || o.length > 4 || o.some((x) => !x)) return { error: `第 ${i + 1} 題選項需 2–4 個且不可空白` };
     if (!Number.isInteger(a) || a < 0 || a >= o.length) return { error: `第 ${i + 1} 題答案不正確` };
     if (sec < 5 || sec > 120) return { error: `第 ${i + 1} 題秒數需在 5–120 之間` };
-    qs.push({ q, o, a, sec });
+    const m = clampMult(r.m);
+    const v = Number.isInteger(r.v) && r.v >= 0 && r.v <= 3 ? r.v : -1; // 核心價值 0–3，-1 = 無
+    qs.push({ q, o, a, sec, m, v });
   }
   return { game: { mode, streak, qs } };
 }
@@ -213,6 +222,7 @@ export class Game extends DurableObject {
     const snap = {
       t: "st", pin: M.pin, mode: M.mode, n: M.qs.length, ph: M.phase, qi: M.qi,
       players: this.activePlayers().map((p) => ({ id: p.id, n: p.name })),
+      nx: this.nextInfo(),
     };
     if (M.phase === "question") {
       snap.q = this.hostQuestion();
@@ -224,9 +234,11 @@ export class Game extends DurableObject {
     }
     return snap;
   }
-  hostQuestion() {
-    const M = this.meta, q = M.qs[M.qi];
-    return { i: M.qi, n: M.qs.length, q: q.q, o: q.o, sec: q.sec, rem: Math.max(0, M.qEnd - Date.now()) };
+  hostQuestion() { return this.playerQuestion(); }
+  // 下一題的預告（倍數、核心價值）；沒有下一題時為 null
+  nextInfo() {
+    const M = this.meta, q = M.qs[M.qi + 1];
+    return q ? { i: M.qi + 1, m: q.m || 1, v: q.v ?? -1 } : null;
   }
   async onHostCmd(m) {
     const M = this.meta;
@@ -247,6 +259,18 @@ export class Game extends DurableObject {
       case "kick":
         await this.kick(String(m.id || ""));
         break;
+      case "mult": {
+        // 主持人在題目開始前調整「下一題」的倍數，並預告給所有人
+        const q = M.qs[M.qi + 1];
+        if (!q || (M.phase !== "lobby" && M.phase !== "reveal")) break;
+        q.m = clampMult(m.m);
+        if (M.lastRv) M.lastRv.nx = this.nextInfo();
+        await this.ctx.storage.put("meta", M);
+        const msg = { t: "nx", nx: this.nextInfo(), fx: !!m.fx };
+        this.toHosts(msg);
+        this.toPlayers(msg);
+        break;
+      }
     }
   }
 
@@ -292,12 +316,16 @@ export class Game extends DurableObject {
       this.toHosts({ t: "pj", p: { id: p.id, n: p.name }, cnt: this.activePlayers().length });
     }
     ws.serializeAttachment({ r: "p", pid: p.id });
-    this.send(ws, { t: "hi", tok: p.tok, name: p.name, mode: M.mode, sc: p.score, ...this.playerState(p) });
+    this.send(ws, { t: "hi", tok: p.tok, name: p.name, mode: M.mode, sc: p.score, nx: this.nextInfo(), ...this.playerState(p) });
   }
 
+  // lead = 距離開放作答還有幾毫秒；rem = 距離時間到還有幾毫秒
   playerQuestion() {
-    const M = this.meta, q = M.qs[M.qi];
-    return { i: M.qi, n: M.qs.length, q: q.q, o: q.o, sec: q.sec, rem: Math.max(0, M.qEnd - Date.now()) };
+    const M = this.meta, q = M.qs[M.qi], now = Date.now();
+    return {
+      i: M.qi, n: M.qs.length, q: q.q, o: q.o, sec: q.sec, m: q.m || 1, v: q.v ?? -1,
+      lead: Math.max(0, M.qStart - now), rem: Math.max(0, M.qEnd - now),
+    };
   }
   playerState(p) {
     const M = this.meta;
@@ -325,6 +353,7 @@ export class Game extends DurableObject {
     const c = Number(m.c);
     if (!Number.isInteger(c) || c < 0 || c >= q.o.length) return;
     const now = Date.now();
+    if (now < M.qStart - 200) return; // 還在準備時間
     if (now > M.qEnd + 500) return; // 超過時間（給 0.5 秒網路寬限）
     const ms = Math.max(0, Math.min(now - M.qStart, q.sec * 1000));
     const n = this.getAnsCount();
@@ -346,8 +375,8 @@ export class Game extends DurableObject {
     const now = Date.now();
     M.phase = "question";
     M.qi = qi;
-    M.qStart = now;
-    M.qEnd = now + q.sec * 1000;
+    M.qStart = now + LEAD_MS;
+    M.qEnd = M.qStart + q.sec * 1000;
     this.ansCount = 0;
     this.connAtStart = this.connectedPlayerCount();
     await this.ctx.storage.put("meta", M);
@@ -364,6 +393,7 @@ export class Game extends DurableObject {
     let rank = 0, prev = null;
     list.forEach((p, i) => {
       if (p.score !== prev) { rank = i + 1; prev = p.score; }
+      p.prk = p.rk || null; // 上一次的名次，用來顯示 ↑↓
       p.rk = rank;
     });
   }
@@ -377,7 +407,10 @@ export class Game extends DurableObject {
   playerResult(p) {
     const L = p.last;
     const q = this.meta.qs[L.qi];
-    return { ok: L.ok, pts: L.pts, sc: p.score, rk: p.rk, of: L.of, st: p.streak, a: L.a, my: L.my, no: q.o.length, at: q.o[L.a] };
+    return {
+      ok: L.ok, pts: L.pts, sc: p.score, rk: p.rk, of: L.of, st: p.streak, a: L.a, my: L.my,
+      no: q.o.length, at: q.o[L.a], m: q.m || 1, d: p.prk ? p.prk - p.rk : 0,
+    };
   }
   playerFinal(p) {
     return { rk: p.rk, sc: p.score, of: this.activePlayers().length };
@@ -398,7 +431,8 @@ export class Game extends DurableObject {
         if (my === q.a) {
           ok = true;
           p.streak = (p.streak || 0) + 1;
-          pts = Math.round(1000 * (1 - p.a.ms / (q.sec * 1000) / 2));
+          // 倍數只乘在答題分數上，連續答對加成不加倍
+          pts = Math.round(1000 * (1 - p.a.ms / (q.sec * 1000) / 2)) * (q.m || 1);
           if (M.streak) pts += Math.min((p.streak - 1) * STREAK_STEP, STREAK_MAX);
         }
       }
@@ -408,8 +442,8 @@ export class Game extends DurableObject {
     }
     const ranked = this.ranking();
     this.assignRanks(ranked);
-    const top = ranked.slice(0, 5).map((p) => ({ n: p.name, s: p.score }));
-    M.lastRv = { qi, n: M.qs.length, q: q.q, o: q.o, a: q.a, cnt, top, total: list.length, last: qi === M.qs.length - 1 };
+    const top = ranked.slice(0, 5).map((p) => ({ n: p.name, s: p.score, d: p.prk ? p.prk - p.rk : 0 }));
+    M.lastRv = { qi, n: M.qs.length, q: q.q, o: q.o, a: q.a, m: q.m || 1, v: q.v ?? -1, cnt, top, total: list.length, last: qi === M.qs.length - 1, nx: this.nextInfo() };
     await this.ctx.storage.put("meta", M);
     await this.savePlayers(list);
     await this.scheduleAlarm();
@@ -418,7 +452,7 @@ export class Game extends DurableObject {
     for (const ws of this.sockets("p")) {
       const pid = ws.deserializeAttachment()?.pid;
       const p = pid && this.players.get(pid);
-      if (p && !p.kicked && p.last) this.send(ws, { t: "rv", rv: this.playerResult(p) });
+      if (p && !p.kicked && p.last) this.send(ws, { t: "rv", rv: this.playerResult(p), nx: M.lastRv.nx });
     }
   }
 

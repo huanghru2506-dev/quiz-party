@@ -7,12 +7,14 @@
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
-<div class="host">
+<div class="bg" id="bg"><div></div><div></div></div>
+<div class="host setup-mode" id="host">
   <div class="brandbar"></div>
   <div class="topbar">
-    <div class="title"><b>主持</b>慶生搶答</div>
+    <div class="title"><b>主持</b>慶生搶答 🎂</div>
     <div class="tools">
-      <span id="connState" class="hidden" style="color:#FFD34D;font-weight:700">⚠ 連線中斷，重新連線中…</span>
+      <span id="connState" class="hidden" style="color:#FFD34D;font-weight:800">⚠ 連線中斷，重新連線中…</span>
+      <button class="btn small" id="btnSound">🔇 開啟音效</button>
       <button class="btn small hidden" id="btnPlayers">名單 / 踢人</button>
       <button class="btn small hidden" id="btnEnd">結束遊戲</button>
       <button class="btn small" id="btnFull">全螢幕</button>
@@ -25,7 +27,7 @@
         <div class="card hidden" id="resumeBox" style="display:flex;justify-content:space-between;align-items:center;gap:12px">
           <span>上一場遊戲還在進行：PIN <b id="resumePin"></b></span>
           <span><button class="btn secondary small" id="btnResume">回到遊戲</button>
-          <button class="btn ghost small" id="btnForget">不要了</button></span>
+          <button class="btn small" style="background:var(--bg);color:var(--ink)" id="btnForget">不要了</button></span>
         </div>
         <div class="card">
           <label for="pw">主持人密碼</label>
@@ -54,10 +56,10 @@
           <label>題目</label>
           <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
             <input type="file" id="file" accept=".csv,.json,text/csv,application/json">
-            <button class="btn ghost small" id="btnSample" type="button">使用範例題目</button>
-            <a href="samples/template.csv" download="題目範本.csv" class="muted">下載 CSV 範本</a>
+            <button class="btn small secondary" id="btnSample" type="button">使用範例題目</button>
+            <a href="samples/template.csv" download="題目範本.csv" style="color:var(--navy);font-weight:700">下載 CSV 範本</a>
           </div>
-          <p class="muted" style="font-size:.9rem;margin:8px 0">CSV 欄位：題目, 選項A, 選項B, 選項C, 選項D, 答案(A–D), 秒數。是非題只填選項A、B（例如「對」「錯」）。題目只會上傳到後端，不會放進 GitHub。</p>
+          <p class="muted" style="font-size:.9rem;margin:8px 0">CSV 欄位：題目, 選項A, 選項B, 選項C, 選項D, 答案(A–D), 秒數, 倍數(1/2/3), 核心價值(速度／執行力／當責／持續學習)。是非題只填選項A、B。倍數也可以在遊戲中由主持人臨時調整。題目只會上傳到後端，不會放進 GitHub。</p>
           <div class="err" id="qErr"></div>
           <div class="qlist hidden" id="qList"></div>
         </div>
@@ -69,56 +71,79 @@
     </section>
 
     <!-- 等待加入 -->
-    <section data-screen id="sLobby" class="hidden">
+    <section data-screen id="sLobby" class="hidden" style="display:flex;flex-direction:column;gap:18px">
       <div class="lobby">
         <div class="card joinbox">
-          <div class="muted" style="font-weight:700">用手機掃描 QR code，或打開網址輸入 PIN</div>
+          <div class="muted" style="font-weight:800">📱 手機掃描 QR code 加入</div>
           <div id="qr"></div>
           <div class="url" id="joinUrl"></div>
-          <div class="muted" style="font-weight:700">遊戲 PIN</div>
+          <div class="muted" style="font-weight:800">遊戲 PIN</div>
           <div class="pinbig" id="pinBig"></div>
         </div>
-        <div class="card" style="display:flex;flex-direction:column;gap:14px">
-          <div style="display:flex;justify-content:space-between;align-items:center">
-            <div><span class="count" id="pCount">0</span> <span class="muted" id="pUnit">人已加入</span></div>
-            <button class="btn" id="btnStart" disabled>開始！</button>
+        <div class="lobby-right">
+          <div class="countline">
+            <div class="count"><span id="pCount">0</span><small id="pUnit">人已加入</small></div>
+            <button class="btn gold" id="btnStart" disabled style="font-size:1.6rem;padding:16px 40px">開始！🚀</button>
           </div>
-          <div class="muted" style="font-size:.9rem">點名字可以把人移出遊戲</div>
+          <div class="multbox" data-mult></div>
+          <div style="opacity:.8;font-size:.9rem">點名字可以把人移出遊戲</div>
           <div class="chips" id="chips"></div>
         </div>
       </div>
+      <div class="values" id="values"></div>
     </section>
 
     <!-- 題目進行中 -->
-    <section data-screen id="sQuestion" class="hidden" style="display:flex;flex-direction:column;gap:20px">
-      <div class="qhead"><span class="qno" id="qNo"></span><button class="btn secondary" id="btnReveal">顯示答案</button></div>
+    <section data-screen id="sQuestion" class="hidden" style="display:flex;flex-direction:column;gap:18px">
+      <div class="qhead">
+        <div class="left"><span class="qno" id="qNo"></span><span id="qTags"></span></div>
+        <button class="btn secondary" id="btnReveal">顯示答案</button>
+      </div>
       <div class="qtitle" id="qTitle"></div>
       <div class="mid">
-        <div class="clock" id="clock"></div>
+        <div class="ring" id="ring">
+          <svg width="150" height="150"><circle cx="75" cy="75" r="64" stroke="rgba(255,255,255,.2)" stroke-width="12" fill="rgba(14,24,48,.6)"/>
+          <circle id="ringArc" cx="75" cy="75" r="64" stroke="#FFC233" stroke-width="12" fill="none" stroke-linecap="round" stroke-dasharray="402" stroke-dashoffset="0"/></svg>
+          <div class="t" id="clock"></div>
+        </div>
         <div class="acount"><b id="aCount">0</b>已作答</div>
       </div>
       <div class="opts" id="qOpts"></div>
     </section>
 
     <!-- 公布答案 -->
-    <section data-screen id="sReveal" class="hidden" style="display:flex;flex-direction:column;gap:18px">
-      <div class="qhead"><span class="qno" id="rNo"></span><button class="btn" id="btnNext">下一題</button></div>
-      <div class="qtitle" id="rTitle" style="font-size:2rem;padding:18px"></div>
+    <section data-screen id="sReveal" class="hidden" style="display:flex;flex-direction:column;gap:16px">
+      <div class="qhead">
+        <div class="left"><span class="qno" id="rNo"></span><span id="rTags"></span></div>
+        <button class="btn gold" id="btnNext" style="font-size:1.4rem">下一題 ▶</button>
+      </div>
+      <div class="qtitle" id="rTitle" style="font-size:1.9rem;padding:16px"></div>
       <div class="reveal">
         <div class="card"><div class="bars" id="bars"></div></div>
-        <div class="board"><h2>排行榜 前 5 名</h2><ol id="top5"></ol></div>
+        <div class="board"><h2>🏆 排行榜 前 5 名</h2><ol id="top5"></ol></div>
       </div>
-      <div class="opts" id="rOpts"></div>
+      <div class="multbox" data-mult></div>
     </section>
 
     <!-- 頒獎 -->
-    <section data-screen id="sFinal" class="hidden" style="display:flex;flex-direction:column;gap:12px">
+    <section data-screen id="sFinal" class="hidden" style="display:flex;flex-direction:column;gap:10px">
       <h1 class="winners-title">🎉 恭喜得獎 🎉</h1>
       <div class="podium" id="podium"></div>
-      <div class="board" style="max-width:600px;margin:10px auto 0;width:100%"><ol id="rest"></ol></div>
-      <div class="actions"><button class="btn ghost" id="btnNew">開新的一場</button></div>
+      <div class="board" style="max-width:640px;margin:10px auto 0;width:100%"><ol id="rest"></ol></div>
+      <div style="display:flex;justify-content:flex-end;gap:12px">
+        <button class="btn ghost" id="btnReplay">再揭曉一次</button>
+        <button class="btn ghost" id="btnNew">開新的一場</button>
+      </div>
     </section>
   </main>
+</div>
+
+<!-- 每題開始前的準備畫面 -->
+<div class="ready hidden" id="ready">
+  <div class="qn" id="rdNo"></div>
+  <div class="vbig" id="rdValue"></div>
+  <div id="rdMult"></div>
+  <div class="num" id="rdNum"></div>
 </div>
 
 <div class="drawer hidden" id="drawer">
@@ -133,6 +158,8 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script src="js/config.js"></script>
 <script src="js/common.js"></script>
+<script src="js/sound.js"></script>
+<script src="js/fx.js"></script>
 <script src="js/questions.js"></script>
 <script src="js/host.js"></script>
 </body>

@@ -32,7 +32,7 @@ function summary(k) {
 
 // ---- 建立遊戲 ----
 const qs = Array.from({ length: QN }, (_, i) =>
-  i % 3 === 2 ? { q: `壓測是非題 ${i + 1}`, o: ["對", "錯"], a: 0, sec: SEC } : { q: `壓測題 ${i + 1}`, o: ["甲", "乙", "丙", "丁"], a: i % 4, sec: SEC });
+  i % 3 === 2 ? { q: `壓測是非題 ${i + 1}`, o: ["對", "錯"], a: 0, sec: SEC, m: 2, v: i % 4 } : { q: `壓測題 ${i + 1}`, o: ["甲", "乙", "丙", "丁"], a: i % 4, sec: SEC, m: 1, v: i % 4 });
 const res = await fetch(URL_BASE + "/api/games", {
   method: "POST",
   headers: { "Content-Type": "application/json", Authorization: "Bearer " + PW },
@@ -94,12 +94,13 @@ class Bot {
       rec("qBroadcast", now() - roundStart);
       this.qi = m.q.i;
       // 隨機在 0.3 秒 ～ 60% 秒數之間作答；約 70% 答對
-      const delay = 300 + Math.random() * SEC * 600;
+      const delay = (m.q.lead || 0) + 300 + Math.random() * SEC * 600; // lead = 3 秒準備時間
       const correct = qs[m.q.i].a;
       const c = Math.random() < 0.7 ? correct : (correct + 1) % qs[m.q.i].o.length;
       this.answerTimer = setTimeout(() => { this.ansAt = now(); this.ws.send(JSON.stringify({ t: "ans", q: m.q.i, c })); inc("answersSent"); }, delay);
     }
     if (m.t === "ok") rec("answerAck", now() - this.ansAt);
+    if (m.t === "nx") inc("nxReceived");
     if (m.t === "rv") { rvTimes.push(now()); this.score = m.rv.sc; this.lastRank = m.rv.rk; inc("results"); }
     if (m.t === "fin") { inc("finals"); this.final = m.fin; }
   }
@@ -134,6 +135,8 @@ for (let qi = 0; qi < QN; qi++) {
   // 公布結果：最後一位玩家比主持人晚多久收到（看廣播 400 份個人結果的耗時）
   for (const t of rvTimes) rec("revealBroadcast", Math.max(0, t - hostRvAt));
   console.log(`第 ${qi + 1} 題：作答 ${answered}/${rv.rv.total}，收到個人結果 ${rvTimes.length}，前 5 名 ${rv.rv.top.map((t) => t.n + ":" + t.s).join(", ")}`);
+  // 第 2 題後：主持人把下一題改成 ×3，所有玩家應收到預告
+  if (qi === 1 && QN > 2) { hostSend({ t: "mult", m: 3, fx: true }); await sleep(800); console.log(`倍數預告：${count.nxReceived || 0}/${N} 位玩家收到`); }
   // 第 1 題後：讓一部分玩家斷線並用 token 重連
   if (qi === 0 && CHURN > 0) {
     const victims = bots.filter(() => Math.random() < CHURN);
