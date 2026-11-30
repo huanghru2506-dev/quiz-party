@@ -34,6 +34,14 @@
           <input class="field" id="pw" type="password" autocomplete="current-password" placeholder="部署時設定的密碼">
         </div>
         <div class="card">
+          <label for="takePin">已經建好遊戲、QR code 也發出去了？在這台電腦接手</label>
+          <div style="display:flex;gap:10px;flex-wrap:wrap">
+            <input class="field" id="takePin" inputmode="numeric" maxlength="6" placeholder="遊戲 PIN（6 位數）" style="max-width:260px">
+            <button class="btn secondary" id="btnTake" type="button">接手這場遊戲</button>
+          </div>
+          <div class="err" id="takeErr"></div>
+        </div>
+        <div class="card">
           <div class="row">
             <div>
               <label>比賽方式</label>
@@ -50,6 +58,10 @@
               <label>連續答對加成</label>
               <div class="seg"><label><input type="checkbox" id="streak" checked> 第 2 題起每連對一題 +100（上限 +500）</label></div>
             </div>
+          </div>
+          <div style="margin-top:14px">
+            <label for="note">活動說明（選填，會顯示在 QR 海報和同仁手機上）</label>
+            <input class="field" id="note" maxlength="60" placeholder="例如：12/18（五）11:30 慶生會">
           </div>
         </div>
         <div class="card">
@@ -79,10 +91,18 @@
           <div class="url" id="joinUrl"></div>
           <div class="muted" style="font-weight:800">遊戲 PIN</div>
           <div class="pinbig" id="pinBig"></div>
+          <div class="muted" id="lobbyNote" style="font-weight:800"></div>
+          <div class="prep">
+            <button class="btn small secondary" id="btnPoster" type="button">⬇ 下載 QR 海報</button>
+            <button class="btn small secondary" id="btnInvite" type="button">📋 複製邀請文字</button>
+            <label class="btn small secondary" style="cursor:pointer">📝 更換題目<input type="file" id="reFile" accept=".csv,.json" hidden></label>
+            <button class="btn small" style="background:#8A94A8" id="btnReset" type="button">↺ 重置遊戲</button>
+          </div>
+          <div class="muted" id="prepMsg" style="font-size:.9rem;font-weight:800;min-height:1.3em"></div>
         </div>
         <div class="lobby-right">
           <div class="countline">
-            <div class="count"><span id="pCount">0</span><small id="pUnit">人已加入</small></div>
+            <div class="count"><span id="pCount">0</span><small id="pUnit">人已加入</small><small id="pOnline"></small></div>
             <button class="btn gold" id="btnStart" disabled style="font-size:1.6rem;padding:16px 40px">開始！🚀</button>
           </div>
           <div class="multbox" data-mult></div>
@@ -132,6 +152,7 @@
       <div class="board" style="max-width:640px;margin:10px auto 0;width:100%"><ol id="rest"></ol></div>
       <div style="display:flex;justify-content:flex-end;gap:12px">
         <button class="btn ghost" id="btnReplay">再揭曉一次</button>
+        <button class="btn ghost" id="btnReset2">↺ 重置（同一個 PIN 再玩）</button>
         <button class="btn ghost" id="btnNew">開新的一場</button>
       </div>
     </section>

@@ -95,12 +95,12 @@
       const r = await fetch(API + "/api/games", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: "Bearer " + pw },
-        body: JSON.stringify({ mode, streak: $("#streak").checked, questions }),
+        body: JSON.stringify({ mode, streak: $("#streak").checked, questions, note: $("#note").value.trim() }),
       });
       const data = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(data.error || "建立失敗（" + r.status + "）");
       try { sessionStorage.setItem("qp_pw", pw); } catch {}
-      game = { pin: data.pin, hostKey: data.hostKey, mode };
+      game = { pin: data.pin, hostKey: data.hostKey, mode, note: $("#note").value.trim() };
       store(HOST_KEY, game);
       startHost();
     } catch (err) {
@@ -116,6 +116,33 @@
     $("#resumeBox").classList.remove("hidden");
   }
   $("#btnResume").addEventListener("click", () => { game = saved; startHost(); });
+
+  // 用 PIN + 密碼接手（換電腦、活動當天）
+  const hostPw = () => $("#pw").value || (() => { try { return sessionStorage.getItem("qp_pw"); } catch { return ""; } })() || prompt("請輸入主持人密碼") || "";
+  async function api(path, body) {
+    const r = await fetch(API + path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + hostPw() },
+      body: JSON.stringify(body || {}),
+    }).catch(() => null);
+    if (!r) throw new Error("連不上後端，請確認網路");
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || "失敗（" + r.status + "）");
+    return data;
+  }
+  $("#btnTake").addEventListener("click", async () => {
+    const pin = $("#takePin").value.replace(/\D/g, "");
+    $("#takeErr").textContent = "";
+    if (pin.length !== 6) { $("#takeErr").textContent = "PIN 是 6 位數字"; return; }
+    if (!$("#pw").value) { $("#takeErr").textContent = "請先在上面輸入主持人密碼"; return; }
+    try {
+      const d = await api(`/api/games/${pin}/resume`);
+      try { sessionStorage.setItem("qp_pw", $("#pw").value); } catch {}
+      game = { pin: d.pin, hostKey: d.hostKey, mode: d.mode };
+      store(HOST_KEY, game);
+      startHost();
+    } catch (e) { $("#takeErr").textContent = e.message; }
+  });
   $("#btnForget").addEventListener("click", () => { store(HOST_KEY, null); $("#resumeBox").classList.add("hidden"); });
 
   // ---------- 連線 ----------
@@ -140,6 +167,10 @@
     switch (m.t) {
       case "st":
         game.mode = m.mode;
+        game.note = m.note;
+        setOnline(m.on);
+        $("#btnEnd").classList.toggle("hidden", m.ph === "end" || m.ph === "lobby");
+        if (m.qs) $("#prepMsg").textContent = `目前題目：${m.qs} 題`;
         players.clear();
         m.players.forEach((p) => players.set(p.id, p.n));
         nx = m.nx;
@@ -157,6 +188,7 @@
         if (performance.now() - joinSoundAt > 150) { joinSoundAt = performance.now(); Sound.play("join"); }
         break;
       case "pl": players.delete(m.id); renderPlayers(); break;
+      case "on": setOnline(m.n); break;
       case "q": showQuestion(m.q, m.ac); break;
       case "ac": $("#aCount").textContent = m.n; break;
       case "rv": showReveal(m.rv); break;
@@ -179,10 +211,90 @@
   // ---------- 等待加入 ----------
   const unit = () => (game.mode === "team" ? "桌" : "人");
 
-  function renderLobbyInfo() {
+  function playerUrl() {
     const url = new URL("index.html", location.href);
     url.search = "?pin=" + game.pin + (game.mode === "team" ? "&mode=team" : "");
+    return url;
+  }
+  function setOnline(n) { $("#pOnline").textContent = n == null ? "" : `（在線 ${n}）`; }
+
+  // ---------- 事前作業：QR 海報、邀請文字、更換題目、重置 ----------
+  const loadImg = (src) => new Promise((res) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = src; });
+  function roundRect(g, x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
+  async function makePoster() {
+    if (!window.QRCode) { toast("QR code 元件載入失敗，請重新整理"); return; }
+    const W = 1080, H = 1560, url = playerUrl();
+    const c = document.createElement("canvas"); c.width = W; c.height = H;
+    const g = c.getContext("2d");
+    const grad = g.createLinearGradient(0, 0, W, H); grad.addColorStop(0, "#283A5A"); grad.addColorStop(0.6, "#3B2C6B"); grad.addColorStop(1, "#8A1630");
+    g.fillStyle = grad; g.fillRect(0, 0, W, H);
+    g.fillStyle = "#E60A14"; g.fillRect(0, 0, W, 22); g.fillStyle = "#FFC233"; g.fillRect(W * 0.3, 0, W * 0.04, 22);
+    const font = (s, w = 900) => `${w} ${s}px "Microsoft JhengHei","PingFang TC","Noto Sans TC",sans-serif`;
+    g.textAlign = "center"; g.fillStyle = "#fff";
+    g.font = font(104); g.fillText("慶生搶答 🎂", W / 2, 170);
+    if (game.note) { g.font = font(48, 800); g.fillStyle = "#FFC233"; g.fillText(game.note, W / 2, 250); }
+    // QR 白卡
+    g.fillStyle = "#fff"; roundRect(g, 170, 300, 740, 900, 40); g.fill();
+    const tmp = document.createElement("div");
+    new QRCode(tmp, { text: url.href, width: 600, height: 600, colorDark: "#15213A", colorLight: "#ffffff", correctLevel: QRCode.CorrectLevel.M });
+    const qc = tmp.querySelector("canvas");
+    g.drawImage(qc, 240, 360, 600, 600);
+    g.fillStyle = "#5B6478"; g.font = font(40, 800); g.fillText("遊戲 PIN", W / 2, 1035);
+    g.fillStyle = "#E60A14"; g.font = font(130); g.fillText(game.pin, W / 2, 1160);
+    g.fillStyle = "#fff"; g.font = font(44, 800);
+    g.fillText("📱 手機相機掃描 → 輸入暱稱 → 等待開始", W / 2, 1285);
+    g.font = font(32, 600); g.fillStyle = "rgba(255,255,255,.85)";
+    g.fillText(url.host + url.pathname.replace(/index\.html$/, ""), W / 2, 1340);
+    // 四個核心價值
+    const imgs = await Promise.all(VALUES.map((v) => loadImg(`img/small/${v.img}.jpg`)));
+    VALUES.forEach((v, i) => {
+      const cx = 165 + i * 250, cy = 1430, r = 62;
+      g.save(); g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.closePath(); g.clip();
+      if (imgs[i]) { const s = imgs[i]; const k = (r * 2) / Math.min(s.width, s.height); g.drawImage(s, cx - (s.width * k) / 2, cy - (s.height * k) / 2, s.width * k, s.height * k); }
+      g.restore();
+      g.strokeStyle = "#fff"; g.lineWidth = 6; g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.stroke();
+      g.fillStyle = "#fff"; g.font = font(30, 800); g.fillText(v.name, cx, cy + r + 40);
+    });
+    const a = document.createElement("a");
+    a.download = `慶生搶答_PIN${game.pin}.png`;
+    a.href = c.toDataURL("image/png");
+    a.click();
+    toast("QR 海報已下載，可以貼到 LINE、Email 或印出來");
+  }
+  function inviteText() {
+    const url = playerUrl().href;
+    return `【慶生搶答 🎂】${game.note ? game.note : ""}\n用手機打開連結就能加入（可以先加入，活動當天再打開同一個連結就會自動回到遊戲）：\n${url}\n遊戲 PIN：${game.pin}\n只需要暱稱，不收集任何個人資料。`;
+  }
+  $("#btnPoster").addEventListener("click", () => makePoster().catch((e) => toast("海報產生失敗：" + e.message)));
+  $("#btnInvite").addEventListener("click", async () => {
+    const t = inviteText();
+    try { await navigator.clipboard.writeText(t); }
+    catch { const ta = el("textarea"); ta.value = t; document.body.append(ta); ta.select(); document.execCommand("copy"); ta.remove(); }
+    toast("邀請文字已複製，可以直接貼到 LINE 或 Email");
+  });
+  $("#reFile").addEventListener("change", async (e) => {
+    const f = e.target.files[0];
+    e.target.value = "";
+    if (!f) return;
+    const res = parseQuestionFile(f.name, await f.arrayBuffer(), defSec());
+    if (res.errors.length) { $("#prepMsg").textContent = "⚠ " + res.errors.slice(0, 3).join("；"); return; }
+    if (!confirm(`要把題目換成「${f.name}」（${res.questions.length} 題）嗎？PIN 和 QR code 不變。`)) return;
+    try {
+      const d = await api(`/api/games/${game.pin}/questions`, { questions: res.questions });
+      $("#prepMsg").textContent = `✔ 題目已更新：${d.n} 題`;
+      toast("題目已更新");
+    } catch (err) { $("#prepMsg").textContent = "⚠ " + err.message; }
+  });
+  const doReset = () => {
+    if (confirm("重置會清空所有已加入的同仁和分數，回到等待加入。\nPIN、QR code 和題目都不變，同仁用同一個連結重新加入即可。\n\n確定要重置嗎？")) conn.send({ t: "reset" });
+  };
+  $("#btnReset").addEventListener("click", doReset);
+  $("#btnReset2").addEventListener("click", doReset);
+
+  function renderLobbyInfo() {
+    const url = playerUrl();
     $("#pinBig").textContent = game.pin;
+    $("#lobbyNote").textContent = game.note || "";
     $("#joinUrl").textContent = url.host + url.pathname.replace(/index\.html$/, "");
     const qr = $("#qr");
     qr.innerHTML = "";
@@ -417,7 +529,6 @@
     }
     $("#rest").innerHTML = "";
     $("#btnEnd").classList.add("hidden");
-    store(HOST_KEY, null);
     go("sFinal");
     const showStep = (idx) => { const s = steps[idx]; if (s) { s.classList.remove("hide"); s.classList.add("pop"); } };
     if (!animate) { renderBoard($("#rest"), fin.top.slice(3), 3); Confetti.rain(2); return; }

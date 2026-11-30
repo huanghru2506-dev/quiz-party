@@ -5,7 +5,7 @@ import { DurableObject } from "cloudflare:workers";
 const MAX_PLAYERS = 600;
 const NAME_MAX = 16;
 const MAX_QUESTIONS = 100;
-const CLEANUP_AFTER_CREATE_MS = 24 * 3600 * 1000; // 建立後 24 小時自動刪除
+const CLEANUP_AFTER_CREATE_MS = 30 * 24 * 3600 * 1000; // 建立（或重置）後 30 天自動刪除，可提前發 QR code
 const CLEANUP_AFTER_END_MS = 6 * 3600 * 1000;     // 結束後 6 小時自動刪除
 const STREAK_STEP = 100;   // 連續答對加成：第 2 題起每題 +100
 const STREAK_MAX = 500;    // 加成上限
@@ -77,7 +77,7 @@ function validateGame(body) {
     const v = Number.isInteger(r.v) && r.v >= 0 && r.v <= 3 ? r.v : -1; // 核心價值 0–3，-1 = 無
     qs.push({ q, o, a, sec, m, v });
   }
-  return { game: { mode, streak, qs } };
+  return { game: { mode, streak, qs, note: cleanText(body.note, 60) } };
 }
 
 // ---------- Worker 入口 ----------
@@ -90,12 +90,30 @@ export default {
       if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
       if (url.pathname === "/api/health") return json({ ok: true }, 200, cors);
 
-      if (url.pathname === "/api/games" && req.method === "POST") {
-        if (!env.HOST_PASSWORD) return json({ error: "伺服器尚未設定主持人密碼（HOST_PASSWORD）" }, 500, cors);
-        const pw = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
-        if (!safeEqual(pw, env.HOST_PASSWORD)) return json({ error: "主持人密碼錯誤" }, 401, cors);
-        let body;
-        try { body = await req.json(); } catch { return json({ error: "格式錯誤" }, 400, cors); }
+      // 以下 API 都需要主持人密碼
+      if (req.method !== "POST") return json({ error: "not found" }, 404, cors);
+      if (!env.HOST_PASSWORD) return json({ error: "伺服器尚未設定主持人密碼（HOST_PASSWORD）" }, 500, cors);
+      const pw = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+      if (!safeEqual(pw, env.HOST_PASSWORD)) return json({ error: "主持人密碼錯誤" }, 401, cors);
+      let body = {};
+      try { body = await req.json(); } catch {}
+
+      // 接手已建立的遊戲（換電腦時用 PIN + 密碼取回主持人身分）
+      const rm = url.pathname.match(/^\/api\/games\/(\d{6})\/(resume|questions)$/);
+      if (rm) {
+        const stub = env.GAME.get(env.GAME.idFromName(rm[1]));
+        if (rm[2] === "resume") {
+          const r = await stub.resume();
+          return r.ok ? json(r, 200, cors) : json({ error: "找不到這個 PIN 的遊戲（可能已過期）" }, 404, cors);
+        }
+        // 開始前更換題目（PIN 與 QR code 不變）
+        const v = validateGame(body);
+        if (v.error) return json({ error: v.error }, 400, cors);
+        const r = await stub.replaceQuestions(v.game);
+        return r.ok ? json(r, 200, cors) : json({ error: r.error }, 409, cors);
+      }
+
+      if (url.pathname === "/api/games") {
         const v = validateGame(body);
         if (v.error) return json({ error: v.error }, 400, cors);
         for (let i = 0; i < 8; i++) {
@@ -147,13 +165,53 @@ export class Game extends DurableObject {
     if (this.meta) return { ok: false };
     const now = Date.now();
     this.meta = {
-      pin, hostKey: randomId(24), mode: game.mode, streak: game.streak, qs: game.qs,
+      pin, hostKey: randomId(24), mode: game.mode, streak: game.streak, qs: game.qs, note: game.note || "",
       phase: "lobby", qi: -1, qStart: 0, qEnd: 0, created: now,
       cleanupAt: now + CLEANUP_AFTER_CREATE_MS, lastRv: null, fin: null,
     };
     await this.ctx.storage.put("meta", this.meta);
     await this.scheduleAlarm();
     return { ok: true, hostKey: this.meta.hostKey };
+  }
+
+  // RPC：用密碼接手（Worker 已驗證密碼）
+  async resume() {
+    if (!this.meta) return { ok: false };
+    return { ok: true, pin: this.meta.pin, hostKey: this.meta.hostKey, mode: this.meta.mode };
+  }
+
+  // RPC：開始前更換題目
+  async replaceQuestions(game) {
+    const M = this.meta;
+    if (!M) return { ok: false, error: "找不到這個 PIN 的遊戲" };
+    if (M.phase !== "lobby") return { ok: false, error: "遊戲已經開始，不能更換題目（可先「重置遊戲」）" };
+    M.qs = game.qs; // 只換題目；比賽方式、加成設定不變
+    await this.ctx.storage.put("meta", M);
+    this.toHosts(this.hostSnapshot());
+    this.toPlayers({ t: "nx", nx: this.nextInfo() });
+    return { ok: true, n: M.qs.length };
+  }
+
+  // 重置：清空玩家與分數，回到等待加入（PIN、QR code、題目不變）
+  async resetGame() {
+    const M = this.meta;
+    for (const ws of this.sockets("p")) {
+      this.send(ws, { t: "err", code: "reset", msg: "主持人已重置遊戲，請重新加入" });
+      try { ws.close(4007, "reset"); } catch {}
+    }
+    await this.ctx.storage.delete([...this.players.keys()].map((id) => "p:" + id));
+    this.players.clear();
+    this.byTok.clear();
+    this.ansCount = null;
+    Object.assign(M, { phase: "lobby", qi: -1, qStart: 0, qEnd: 0, lastRv: null, fin: null, cleanupAt: Date.now() + CLEANUP_AFTER_CREATE_MS });
+    await this.ctx.storage.put("meta", M);
+    await this.scheduleAlarm();
+    this.toHosts(this.hostSnapshot());
+  }
+
+  isOnline(pid, except) {
+    for (const ws of this.sockets("p")) if (ws !== except && ws.deserializeAttachment()?.pid === pid) return true;
+    return false;
   }
 
   async fetch(req) {
@@ -182,9 +240,9 @@ export class Game extends DurableObject {
     for (const ws of this.sockets("p")) if (ws.deserializeAttachment()?.pid) this.send(ws, s);
   }
   activePlayers() { return [...this.players.values()].filter((p) => !p.kicked); }
-  connectedPlayerCount() {
+  connectedPlayerCount(except) {
     let n = 0;
-    for (const ws of this.sockets("p")) if (ws.deserializeAttachment()?.pid) n++;
+    for (const ws of this.sockets("p")) if (ws !== except && ws.deserializeAttachment()?.pid) n++;
     return n;
   }
 
@@ -202,6 +260,10 @@ export class Game extends DurableObject {
   }
   async webSocketClose(ws, code) {
     try { ws.close(1000, "bye"); } catch {}
+    // 只在等待加入時更新主持人的「在線人數」（遊戲中不需要，省資源）
+    if (this.meta && this.meta.phase === "lobby" && ws.deserializeAttachment()?.pid) {
+      this.toHosts({ t: "on", n: this.connectedPlayerCount(ws) });
+    }
   }
   async webSocketError(ws) {
     try { ws.close(1011, "error"); } catch {}
@@ -222,7 +284,8 @@ export class Game extends DurableObject {
     const snap = {
       t: "st", pin: M.pin, mode: M.mode, n: M.qs.length, ph: M.phase, qi: M.qi,
       players: this.activePlayers().map((p) => ({ id: p.id, n: p.name })),
-      nx: this.nextInfo(),
+      nx: this.nextInfo(), note: M.note || "", on: this.connectedPlayerCount(),
+      qs: M.phase === "lobby" ? M.qs.length : undefined,
     };
     if (M.phase === "question") {
       snap.q = this.hostQuestion();
@@ -258,6 +321,9 @@ export class Game extends DurableObject {
         break;
       case "kick":
         await this.kick(String(m.id || ""));
+        break;
+      case "reset":
+        await this.resetGame();
         break;
       case "mult": {
         // 主持人在題目開始前調整「下一題」的倍數，並預告給所有人
@@ -301,9 +367,15 @@ export class Game extends DurableObject {
       const name = cleanText(m.name, NAME_MAX);
       if (!name) return this.send(ws, { t: "err", code: "name", msg: "請輸入暱稱" });
       const lower = name.toLowerCase();
-      if (this.activePlayers().some((x) => x.name.toLowerCase() === lower)) {
+      const same = this.activePlayers().find((x) => x.name.toLowerCase() === lower);
+      // 提前加入的同仁當天換了瀏覽器：遊戲還沒開始、且原本那支不在線上 → 用同一個暱稱取回身分
+      if (same && M.phase === "lobby" && !this.isOnline(same.id, ws)) p = same;
+      else if (same) {
         return this.send(ws, { t: "err", code: "name", msg: M.mode === "team" ? "這個桌名已有人使用" : "這個暱稱已有人使用，請換一個" });
       }
+    }
+    if (!p) {
+      const name = cleanText(m.name, NAME_MAX);
       if (this.activePlayers().length >= MAX_PLAYERS) {
         this.send(ws, { t: "err", code: "full", msg: "人數已滿" });
         ws.close(4006, "full");
@@ -316,7 +388,8 @@ export class Game extends DurableObject {
       this.toHosts({ t: "pj", p: { id: p.id, n: p.name }, cnt: this.activePlayers().length });
     }
     ws.serializeAttachment({ r: "p", pid: p.id });
-    this.send(ws, { t: "hi", tok: p.tok, name: p.name, mode: M.mode, sc: p.score, nx: this.nextInfo(), ...this.playerState(p) });
+    this.send(ws, { t: "hi", tok: p.tok, name: p.name, mode: M.mode, sc: p.score, nx: this.nextInfo(), note: M.note || "", ...this.playerState(p) });
+    if (M.phase === "lobby") this.toHosts({ t: "on", n: this.connectedPlayerCount() });
   }
 
   // lead = 距離開放作答還有幾毫秒；rem = 距離時間到還有幾毫秒

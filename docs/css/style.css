@@ -103,6 +103,8 @@ input, select { font: inherit; }
 .pinbig { font-size: 6.5rem; font-weight: 900; letter-spacing: .08em; color: var(--red); line-height: 1; }
 #qr { background: #fff; padding: 10px; border-radius: 12px; }
 #qr img, #qr canvas { display: block; }
+.prep { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 6px; }
+.prep .btn { font-size: .85rem; padding: 7px 12px; }
 .lobby-right { display: flex; flex-direction: column; gap: 14px; }
 .countline { display: flex; justify-content: space-between; align-items: center; }
 .count { font-size: 4rem; font-weight: 900; line-height: 1; text-shadow: 0 4px 20px rgba(0,0,0,.4); }

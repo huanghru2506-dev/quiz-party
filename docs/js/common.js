@@ -1,7 +1,7 @@
 // 主持人頁與玩家頁共用
 const API = (window.QUIZ_BACKEND || location.origin).replace(/\/$/, "");
 const WS_BASE = API.replace(/^http/, "ws");
-const FATAL = new Set(["kicked", "nopin", "ended", "auth", "replaced", "full"]);
+const FATAL = new Set(["kicked", "nopin", "ended", "auth", "replaced", "full", "reset"]);
 const LETTERS = ["A", "B", "C", "D"];
 // 四個核心價值（順序 = 題目檔裡的編號 0–3）
 const VALUES = [

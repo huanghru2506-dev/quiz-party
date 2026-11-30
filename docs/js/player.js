@@ -58,7 +58,10 @@
         if (m.ph === "q") { if (m.done) { curQ = m.q; answered(); } else showQuestion(m.q); }
         else if (m.ph === "rv") { if (m.rv) showResult(m.rv, m.nx); else waitScreen("請看大螢幕，下一題即將開始"); }
         else if (m.ph === "end") showFinal(m.fin);
-        else { $("#lobbyName").textContent = m.name; nextNote("#lobbyNext", m.nx && m.nx.i === 0 ? m.nx : null); setTheme(); show("sLobby"); }
+        else {
+          $("#lobbyName").textContent = m.name;
+          $("#lobbyNote").textContent = m.note ? "📅 " + m.note : "";
+          $("#lobbyNote").classList.toggle("hidden", !m.note); nextNote("#lobbyNext", m.nx && m.nx.i === 0 ? m.nx : null); setTheme(); show("sLobby"); }
         break;
       case "q": showQuestion(m.q); break;
       case "ok": answered(); break;
