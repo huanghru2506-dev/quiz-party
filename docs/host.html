@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>慶生搶答・主持人</title>
-<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/style.css?v=20261201b">
 </head>
 <body>
 <div class="bg" id="bg"><div></div><div></div></div>
@@ -61,17 +61,36 @@
             </div>
             <div>
               <label>連續答對加成</label>
-              <div class="seg"><label><input type="checkbox" id="streak" checked> 第 2 題起每連對一題 +100（上限 +500）</label></div>
+              <div class="seg"><label><input type="checkbox" id="streak" checked> 第 2 題起每連對一題 +200（上限 +1000）</label></div>
             </div>
           </div>
+          <div class="row" style="margin-top:14px">
+            <div>
+              <label for="sw">速度影響（答對的得分）</label>
+              <select class="field" id="sw">
+                <option value="0">0%：答對一律 1000 分</option>
+                <option value="25" selected>25%：答對 750～1000 分</option>
+                <option value="50">50%：答對 500～1000 分</option>
+              </select>
+            </div>
+            <div>
+              <label for="pz">得獎名次（前幾名）</label>
+              <input class="field" id="pz" type="number" min="1" max="200" value="20">
+            </div>
+            <div>
+              <label for="ld">參加獎（抽幾位）</label>
+              <input class="field" id="ld" type="number" min="0" max="100" value="5">
+            </div>
+          </div>
+          <p class="muted" style="font-size:.85rem;margin:6px 0 0">參加獎：遊戲結束後，從「沒進得獎名次、而且每一題都有作答」的同仁裡隨機抽。0 = 不抽。</p>
           <div class="row" style="margin-top:14px;grid-template-columns:2fr 1fr">
             <div>
               <label for="note">活動說明（選填，會顯示在 QR 海報和同仁手機上）</label>
               <input class="field" id="note" maxlength="60" placeholder="例如：12/18（五）11:30 慶生會">
             </div>
             <div>
-              <label for="pz">得獎名次（前幾名）</label>
-              <input class="field" id="pz" type="number" min="5" max="200" value="30">
+              <label for="pick">從題庫隨機抽幾題（空白 = 全部）</label>
+              <input class="field" id="pick" type="number" min="1" max="100" placeholder="全部">
             </div>
           </div>
         </div>
@@ -85,8 +104,9 @@
             <input type="file" id="file" accept=".csv,.json,text/csv,application/json">
             <button class="btn small secondary" id="btnSample" type="button">使用範例題目</button>
             <a href="samples/template.csv" download="題目範本.csv" style="color:var(--navy);font-weight:700">下載 CSV 範本</a>
+            <button class="btn small" id="btnPreview" type="button" disabled>📖 題目預告（列印／存 PDF）</button>
           </div>
-          <p class="muted" style="font-size:.9rem;margin:8px 0">CSV 欄位：題目, 選項A, 選項B, 選項C, 選項D, 答案(A–D), 秒數, 倍數(1/2/3；填 0 = 暖身題、不計分，要放在最前面), 核心價值(速度／執行力／當責／持續學習)，後面可再加英文：題目EN, 選項A_EN～選項D_EN（空白就顯示中文）。是非題只填選項A、B。倍數也可以在遊戲中由主持人臨時調整。題目只會上傳到後端，不會放進 GitHub。</p>
+          <p class="muted" style="font-size:.9rem;margin:8px 0">CSV 欄位：題目, 選項A, 選項B, 選項C, 選項D, 答案（單選 A–D；複選寫 AC、ABD）, 秒數, 倍數（1/2/3；0 = 暖身題、不計分，放最前面）, 核心價值（速度／執行力／當責／持續學習）, 題目EN, 選項A_EN～選項D_EN（空白就顯示中文）, 圖片（海豚、海豚剪影、海豚局部、選項圖）, 解說, 解說EN。是非題只填選項A、B。正式遊戲的選項順序會自動打亂（是非題除外），和題目預告不同。題目只會上傳到後端，不會放進 GitHub。</p>
           <div class="err" id="qErr"></div>
           <div class="qlist hidden" id="qList"></div>
         </div>
@@ -112,6 +132,7 @@
             <button class="btn small secondary" id="btnInvite" type="button">📋 複製邀請文字</button>
             <label class="btn small secondary" style="cursor:pointer">📝 更換題目<input type="file" id="reFile" accept=".csv,.json" hidden></label>
             <button class="btn small secondary" id="btnTexts" type="button">✏️ 顯示文字</button>
+            <button class="btn small secondary" id="btnSet" type="button">⚙ 計分／獎項</button>
             <button class="btn small" style="background:#8A94A8" id="btnReset" type="button">↺ 重置遊戲</button>
           </div>
           <div class="muted" id="prepMsg" style="font-size:.9rem;font-weight:800;min-height:1.3em"></div>
@@ -154,6 +175,7 @@
         <button class="btn gold" id="btnNext" style="font-size:1.4rem">下一題 ▶</button>
       </div>
       <div class="qtitle" id="rTitle" style="font-size:1.9rem;padding:16px"></div>
+      <div class="explain hidden" id="rExplain"></div>
       <div class="reveal">
         <div class="card"><div class="bars" id="bars"></div></div>
         <div class="board"><h2>🏆 排行榜 前 5 名</h2><ol id="top5"></ol></div>
@@ -168,6 +190,7 @@
       <div class="board" style="max-width:640px;margin:10px auto 0;width:100%"><ol id="rest"></ol></div>
       <div style="display:flex;justify-content:flex-end;gap:12px;flex-wrap:wrap">
         <button class="btn gold" id="btnMore">🎁 得獎名單 第 6–30 名 ▶</button>
+        <button class="btn gold" id="btnLucky">🍀 抽參加獎</button>
         <button class="btn ghost" id="btnExport2">⬇ 下載完整排名</button>
         <button class="btn ghost" id="btnReplay">再揭曉一次</button>
         <button class="btn ghost" id="btnReset2">↺ 重置（同一個 PIN 再玩）</button>
@@ -180,10 +203,23 @@
         <h1 class="winners-title" style="font-size:2.6rem" id="wTitle">🎁 得獎名單</h1>
         <div style="display:flex;gap:10px">
           <button class="btn ghost" id="btnBack">◀ 回前 5 名</button>
+          <button class="btn gold" id="btnLucky2">🍀 抽參加獎</button>
           <button class="btn ghost" id="btnExport3">⬇ 下載完整排名</button>
         </div>
       </div>
       <div class="wgrid" id="wGrid"></div>
+    </section>
+    <!-- 參加獎抽獎 -->
+    <section data-screen id="sLucky" class="hidden" style="display:flex;flex-direction:column;gap:18px">
+      <div class="qhead">
+        <h1 class="winners-title" style="font-size:2.6rem" id="lkTitle">🍀 參加獎</h1>
+        <div style="display:flex;gap:10px">
+          <button class="btn ghost" id="lkBack">◀ 回得獎名單</button>
+          <button class="btn ghost" id="btnExport4">⬇ 下載完整排名</button>
+        </div>
+      </div>
+      <div class="muted" id="lkNote" style="text-align:center;font-weight:800;color:#fff;opacity:.85"></div>
+      <div class="lucky-list" id="lkList"></div>
     </section>
   </main>
 </div>
@@ -210,6 +246,23 @@
   </div>
 </div>
 
+<!-- 計分／獎項設定（等待加入時可以改） -->
+<div class="modal hidden" id="setModal">
+  <div class="box">
+    <b style="font-size:1.2rem">⚙ 計分／獎項</b>
+    <div class="muted" style="font-size:.9rem">遊戲開始前都可以改。</div>
+    <div><label for="s_sw">速度影響（答對的得分）</label>
+      <select class="field" id="s_sw"><option value="0">0%：答對一律 1000 分</option><option value="25">25%：答對 750～1000 分</option><option value="50">50%：答對 500～1000 分</option></select></div>
+    <div><label><input type="checkbox" id="s_streak"> 連續答對加成：第 2 題起每連對一題 +200（上限 +1000）</label></div>
+    <div><label for="s_pz">得獎名次（前幾名）</label><input class="field" id="s_pz" type="number" min="1" max="200"></div>
+    <div><label for="s_ld">參加獎（抽幾位；0 = 不抽）</label><input class="field" id="s_ld" type="number" min="0" max="100"></div>
+    <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:6px">
+      <button class="btn small" style="background:#8A94A8" id="setCancel" type="button">取消</button>
+      <button class="btn small" id="setSave" type="button">儲存</button>
+    </div>
+  </div>
+</div>
+
 <div class="drawer hidden" id="drawer">
   <div style="display:flex;justify-content:space-between;align-items:center">
     <b>名單（<span id="dCount">0</span>）</b>
@@ -220,11 +273,11 @@
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
-<script src="js/config.js"></script>
-<script src="js/common.js"></script>
-<script src="js/sound.js"></script>
-<script src="js/fx.js"></script>
-<script src="js/questions.js"></script>
-<script src="js/host.js"></script>
+<script src="js/config.js?v=20261201b"></script>
+<script src="js/common.js?v=20261201b"></script>
+<script src="js/sound.js?v=20261201b"></script>
+<script src="js/fx.js?v=20261201b"></script>
+<script src="js/questions.js?v=20261201b"></script>
+<script src="js/host.js?v=20261201b"></script>
 </body>
 </html>

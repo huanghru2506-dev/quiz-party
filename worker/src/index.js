@@ -7,8 +7,10 @@ const NAME_MAX = 20; // 工號＋暱稱
 const MAX_QUESTIONS = 100;
 const CLEANUP_AFTER_CREATE_MS = 30 * 24 * 3600 * 1000; // 建立（或重置）後 30 天自動刪除，可提前發 QR code
 const CLEANUP_AFTER_END_MS = 7 * 24 * 3600 * 1000; // 結束後保留 7 天（可下載完整排名），之後自動刪除
-const STREAK_STEP = 100;   // 連續答對加成：第 2 題起每題 +100
-const STREAK_MAX = 500;    // 加成上限
+const STREAK_STEP = 200;   // 連續答對加成：第 2 題起每題 +200
+const STREAK_MAX = 1000;   // 加成上限
+const SPEED_WEIGHTS = [0, 25, 50]; // 速度影響（%）：答對得分 = 1000 × (1 − 權重 × 作答時間比例)
+const IMG_STYLES = ["full", "sil", "zoom"]; // 題目圖片：原圖、剪影、局部放大
 const LEAD_MS = 3000;      // 每題開始前的「準備」時間
 
 // ---------- 小工具 ----------
@@ -65,6 +67,49 @@ function clampMult(x) {
   return MULTS.includes(n) ? n : 1;
 }
 
+// 正確答案：單選 = 數字；複選 = 排序過的數字陣列（2 個以上）
+const ansList = (a) => (Array.isArray(a) ? a : [a]);
+const isMulti = (q) => Array.isArray(q.a);
+function sameSet(x, y) {
+  const a = [...x].sort(), b = [...y].sort();
+  return a.length === b.length && a.every((v, i) => v === b[i]);
+}
+function shuffled(arr) {
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) { const j = randInt(i + 1); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+// 選項隨機：正確答案的位置一定和題目預告（原檔順序）不同；是非題（2 個選項）不換
+function shuffleOptions(q) {
+  const n = q.o.length;
+  if (n <= 2) return q;
+  const orig = ansList(q.a);
+  if (orig.length >= n) return q; // 全部都是正確答案，換了也一樣
+  let perm = null;
+  for (let t = 0; t < 200 && !perm; t++) {
+    const p = shuffled([...Array(n).keys()]); // 新位置 i 放原本的第 p[i] 個選項
+    const pos = orig.map((j) => p.indexOf(j));
+    if (!sameSet(pos, orig)) perm = p;
+  }
+  if (!perm) return q;
+  const out = { ...q, o: perm.map((j) => q.o[j]) };
+  if (q.oe) out.oe = perm.map((j) => q.oe[j]);
+  if (q.oi) out.oi = perm.map((j) => q.oi[j]);
+  const na = orig.map((j) => perm.indexOf(j)).sort((x, y) => x - y);
+  out.a = isMulti(q) ? na : na[0];
+  return out;
+}
+// 從題庫產生這場的題目：暖身題全部保留；正式題隨機抽 pick 題（照原本順序）；選項隨機
+function buildQuestions(pool, pick) {
+  const warm = pool.filter((q) => q.w), real = pool.filter((q) => !q.w);
+  let chosen = real;
+  if (pick > 0 && pick < real.length) {
+    const keep = new Set(shuffled([...real.keys()]).slice(0, pick));
+    chosen = real.filter((_, i) => keep.has(i));
+  }
+  return [...warm, ...chosen].map(shuffleOptions);
+}
+
 // 檢查主持人上傳的題目
 function validateGame(body) {
   if (!body || typeof body !== "object") return { error: "格式錯誤" };
@@ -78,11 +123,14 @@ function validateGame(body) {
     const r = list[i] || {};
     const q = cleanText(r.q, 300);
     const o = Array.isArray(r.o) ? r.o.map((x) => cleanText(x, 100)) : [];
-    const a = Number(r.a);
     const sec = Math.round(Number(r.sec) || 20);
     if (!q) return { error: `第 ${i + 1} 題沒有題目文字` };
     if (o.length < 2 || o.length > 4 || o.some((x) => !x)) return { error: `第 ${i + 1} 題選項需 2–4 個且不可空白` };
-    if (!Number.isInteger(a) || a < 0 || a >= o.length) return { error: `第 ${i + 1} 題答案不正確` };
+    // 答案：數字（單選）或陣列（複選，2 個以上）
+    const al = [...new Set(ansList(r.a).map(Number))].sort((x, y) => x - y);
+    if (!al.length || al.some((x) => !Number.isInteger(x) || x < 0 || x >= o.length)) return { error: `第 ${i + 1} 題答案不正確` };
+    if (al.length > 1 && o.length === 2) return { error: `第 ${i + 1} 題：是非題只能有一個答案` };
+    const a = al.length > 1 ? al : al[0];
     if (sec < 5 || sec > 120) return { error: `第 ${i + 1} 題秒數需在 5–120 之間` };
     // 暖身題：倍數填 0（或 w: true）→ 不計分；只能放在最前面
     const warm = r.w === true || r.w === 1 || (r.m !== undefined && r.m !== null && r.m !== "" && Number(r.m) === 0);
@@ -96,11 +144,26 @@ function validateGame(body) {
     const oe = Array.isArray(r.oe) ? o.map((_, j) => cleanText(r.oe[j], 150)) : [];
     if (qe) item.qe = qe;
     if (oe.some((x) => x)) item.oe = oe;
+    // 圖片（選填）：題目圖 im = { v: 核心價值 0–3, s: full/sil/zoom }；選項圖 oi = 每個選項對應的角色 0–3
+    if (r.im && Number.isInteger(r.im.v) && r.im.v >= 0 && r.im.v <= 3 && IMG_STYLES.includes(r.im.s)) item.im = { v: r.im.v, s: r.im.s };
+    if (Array.isArray(r.oi)) {
+      if (r.oi.length !== o.length || r.oi.some((x) => !Number.isInteger(x) || x < 0 || x > 3)) return { error: `第 ${i + 1} 題：選項圖的每個選項都要是角色名稱（海豚／鮭魚／企鵝／寄居蟹）` };
+      item.oi = [...r.oi];
+    }
+    // 答案解說（選填）
+    const ex = cleanText(r.ex, 200), exe = cleanText(r.exe, 300);
+    if (ex) item.ex = ex;
+    if (exe) item.exe = exe;
     qs.push(item);
   }
-  if (qs.every((x) => x.w)) return { error: "除了暖身題，至少還要有 1 題正式題目" };
-  const pz = Math.min(200, Math.max(5, Math.round(Number(body.pz) || 30))); // 得獎名次
-  return { game: { mode, streak, qs, note: cleanText(body.note, 60), pz, tx: cleanTx(body.tx) } };
+  const realN = qs.filter((x) => !x.w).length;
+  if (!realN) return { error: "除了暖身題，至少還要有 1 題正式題目" };
+  const pz = Math.min(200, Math.max(1, Math.round(Number(body.pz) || 20))); // 得獎名次
+  const ld = Math.min(100, Math.max(0, Math.round(Number(body.ld ?? 5) || 0))); // 參加獎人數
+  const sw = SPEED_WEIGHTS.includes(Number(body.sw)) ? Number(body.sw) : 25; // 速度影響
+  let pick = Math.round(Number(body.pick) || 0); // 隨機抽幾題（0 = 全部）
+  if (pick < 0 || pick >= realN) pick = 0;
+  return { game: { mode, streak, pool: qs, pick, note: cleanText(body.note, 60), pz, ld, sw, tx: cleanTx(body.tx) } };
 }
 
 // ---------- Worker 入口 ----------
@@ -140,7 +203,7 @@ export default {
         // 開始前更換題目（PIN 與 QR code 不變）
         const v = validateGame(body);
         if (v.error) return json({ error: v.error }, 400, cors);
-        const r = await stub.replaceQuestions(v.game);
+        const r = await stub.replaceQuestions(v.game, body.pick !== undefined);
         return r.ok ? json(r, 200, cors) : json({ error: r.error }, 409, cors);
       }
 
@@ -196,9 +259,10 @@ export class Game extends DurableObject {
     if (this.meta) return { ok: false };
     const now = Date.now();
     this.meta = {
-      pin, hostKey: randomId(24), mode: game.mode, streak: game.streak, qs: game.qs, note: game.note || "", pz: game.pz || 30, tx: game.tx || {},
+      pin, hostKey: randomId(24), mode: game.mode, streak: game.streak, qs: buildQuestions(game.pool, game.pick), pick: game.pick,
+      note: game.note || "", pz: game.pz, ld: game.ld, sw: game.sw, tx: game.tx || {},
       phase: "lobby", qi: -1, qStart: 0, qEnd: 0, created: now,
-      cleanupAt: now + CLEANUP_AFTER_CREATE_MS, lastRv: null, fin: null,
+      cleanupAt: now + CLEANUP_AFTER_CREATE_MS, lastRv: null, fin: null, lucky: null,
     };
     await this.ctx.storage.put("meta", this.meta);
     await this.scheduleAlarm();
@@ -218,15 +282,20 @@ export class Game extends DurableObject {
   }
 
   // RPC：開始前更換題目
-  async replaceQuestions(game) {
+  // hasPick = 這次有指定抽幾題；沒有就沿用建立時的設定
+  async replaceQuestions(game, hasPick) {
     const M = this.meta;
     if (!M) return { ok: false, error: "找不到這個 PIN 的遊戲" };
     if (M.phase !== "lobby") return { ok: false, error: "遊戲已經開始，不能更換題目（可先「重置遊戲」）" };
-    M.qs = game.qs; // 只換題目；比賽方式、加成設定不變
+    const realN = game.pool.filter((q) => !q.w).length;
+    let pick = hasPick ? game.pick : M.pick || 0;
+    if (pick >= realN) pick = 0;
+    M.pick = pick;
+    M.qs = buildQuestions(game.pool, pick); // 只換題目（重新抽題、重新排選項）；比賽方式、計分設定不變
     await this.ctx.storage.put("meta", M);
     this.toHosts(this.hostSnapshot());
     this.toPlayers({ t: "nx", nx: this.nextInfo() });
-    return { ok: true, n: M.qs.length, nw: this.warmCount() };
+    return { ok: true, n: M.qs.length, nw: this.warmCount(), pool: realN };
   }
 
   // 重置：清空玩家與分數，回到等待加入（PIN、QR code、題目不變）
@@ -240,7 +309,7 @@ export class Game extends DurableObject {
     this.players.clear();
     this.byTok.clear();
     this.ansCount = null;
-    Object.assign(M, { phase: "lobby", qi: -1, qStart: 0, qEnd: 0, lastRv: null, fin: null, cleanupAt: Date.now() + CLEANUP_AFTER_CREATE_MS });
+    Object.assign(M, { phase: "lobby", qi: -1, qStart: 0, qEnd: 0, lastRv: null, fin: null, lucky: null, cleanupAt: Date.now() + CLEANUP_AFTER_CREATE_MS });
     await this.ctx.storage.put("meta", M);
     await this.scheduleAlarm();
     this.toHosts(this.hostSnapshot());
@@ -323,6 +392,8 @@ export class Game extends DurableObject {
       players: this.activePlayers().map((p) => ({ id: p.id, n: p.name })),
       nx: this.nextInfo(), note: M.note || "", tx: M.tx || {}, on: this.connectedPlayerCount(),
       qs: M.phase === "lobby" ? M.qs.length : undefined, nw: this.warmCount(),
+      set: { pz: M.pz || 30, ld: M.ld ?? 0, sw: M.sw ?? 50, pick: M.pick || 0, streak: M.streak },
+      lucky: M.lucky ? M.lucky.map((x) => x.n) : null,
     };
     if (M.phase === "question") {
       snap.q = this.hostQuestion();
@@ -338,7 +409,8 @@ export class Game extends DurableObject {
   // 下一題的預告（倍數、核心價值）；沒有下一題時為 null
   nextInfo() {
     const M = this.meta, q = M.qs[M.qi + 1];
-    return q ? { i: M.qi + 1, m: q.m || 1, v: q.v ?? -1, w: q.w ? 1 : 0, nw: this.warmCount() } : null;
+    // 圖片題（h）先不預告核心價值，免得洩漏答案
+    return q ? { i: M.qi + 1, m: q.m || 1, v: q.im || q.oi ? -1 : q.v ?? -1, w: q.w ? 1 : 0, nw: this.warmCount() } : null;
   }
   // 暖身題數量（都在最前面）
   warmCount() {
@@ -368,6 +440,20 @@ export class Game extends DurableObject {
         break;
       case "export":
         this.send(ws, { t: "export", pin: M.pin, rows: this.exportRows() });
+        break;
+      case "set": {
+        // 等待加入時修改計分設定（得獎名次、參加獎人數、速度影響、連續答對加成）
+        if (M.phase !== "lobby") break;
+        M.pz = Math.min(200, Math.max(1, Math.round(Number(m.pz) || M.pz || 20)));
+        M.ld = Math.min(100, Math.max(0, Math.round(Number(m.ld) || 0)));
+        if (SPEED_WEIGHTS.includes(Number(m.sw))) M.sw = Number(m.sw);
+        M.streak = m.streak !== false;
+        await this.ctx.storage.put("meta", M);
+        this.toHosts(this.hostSnapshot());
+        break;
+      }
+      case "draw":
+        if (M.phase === "end") await this.drawLucky();
         break;
       case "tx": {
         // 修改畫面文字與活動說明（任何階段都可以）
@@ -451,7 +537,7 @@ export class Game extends DurableObject {
     const M = this.meta, q = M.qs[M.qi], now = Date.now();
     return {
       i: M.qi, n: M.qs.length, q: q.q, o: q.o, qe: q.qe, oe: q.oe, sec: q.sec, m: q.m || 1, v: q.v ?? -1,
-      w: q.w ? 1 : 0, nw: this.warmCount(),
+      w: q.w ? 1 : 0, nw: this.warmCount(), mu: isMulti(q) ? 1 : 0, im: q.im, oi: q.oi,
       lead: Math.max(0, M.qStart - now), rem: Math.max(0, M.qEnd - now),
     };
   }
@@ -478,8 +564,16 @@ export class Game extends DurableObject {
     if (!p || p.kicked) return;
     if (p.a && p.a.qi === M.qi) return; // 已作答
     const q = M.qs[M.qi];
-    const c = Number(m.c);
-    if (!Number.isInteger(c) || c < 0 || c >= q.o.length) return;
+    let c;
+    if (isMulti(q)) {
+      // 複選：送來選項陣列
+      if (!Array.isArray(m.c) || !m.c.length || m.c.length > q.o.length) return;
+      c = [...new Set(m.c.map(Number))].sort((x, y) => x - y);
+      if (c.some((x) => !Number.isInteger(x) || x < 0 || x >= q.o.length)) return;
+    } else {
+      c = Number(m.c);
+      if (!Number.isInteger(c) || c < 0 || c >= q.o.length) return;
+    }
     const now = Date.now();
     if (now < M.qStart - 200) return; // 還在準備時間
     if (now > M.qEnd + 500) return; // 超過時間（給 0.5 秒網路寬限）
@@ -528,7 +622,30 @@ export class Game extends DurableObject {
   exportRows() {
     const ranked = this.ranking();
     if (this.meta.phase === "lobby") this.assignRanks(ranked);
-    return ranked.map((p, i) => [i + 1, p.name, p.score, p.nc || 0, p.na || 0, p.nc ? Math.round((p.tms || 0) / p.nc / 100) / 10 : ""]);
+    const lucky = new Set((this.meta.lucky || []).map((x) => x.id));
+    return ranked.map((p, i) => [i + 1, p.name, p.score, p.nc || 0, p.na || 0, p.nc ? Math.round((p.tms || 0) / p.nc / 100) / 10 : "", lucky.has(p.id) ? "🎁 參加獎" : ""]);
+  }
+  // 已經出過的正式題數（主持人提早結束時，以實際出過的題數為準）
+  playedRealCount() {
+    const M = this.meta;
+    return M.qs.slice(0, M.qi + 1).filter((q) => !q.w).length;
+  }
+  // 參加獎：從「沒進得獎名次、而且每一題正式題都有作答」的人隨機抽，只抽一次、結果保留
+  async drawLucky() {
+    const M = this.meta;
+    if (!M.lucky) {
+      const pz = M.pz || 30, need = this.playedRealCount();
+      const pool = this.ranking().filter((p, i) => i + 1 > pz && need > 0 && (p.na || 0) >= need);
+      M.lucky = shuffled(pool).slice(0, M.ld ?? 0).map((p) => ({ id: p.id, n: p.name }));
+      M.luckyPool = pool.length;
+      await this.ctx.storage.put("meta", M);
+      const ids = new Set(M.lucky.map((x) => x.id));
+      for (const ws of this.sockets("p")) {
+        const pid = ws.deserializeAttachment()?.pid;
+        if (pid && ids.has(pid)) this.send(ws, { t: "lucky" });
+      }
+    }
+    this.toHosts({ t: "lucky", lucky: M.lucky.map((x) => x.n), pool: M.luckyPool ?? 0, anim: true });
   }
   async savePlayers(list) {
     for (let i = 0; i < list.length; i += 128) {
@@ -540,14 +657,16 @@ export class Game extends DurableObject {
   playerResult(p) {
     const L = p.last;
     const q = this.meta.qs[L.qi];
+    const al = ansList(L.a);
     return {
       ok: L.ok, pts: L.pts, sc: p.score, rk: p.rk, of: L.of, st: p.streak, a: L.a, my: L.my,
-      no: q.o.length, at: q.o[L.a], ate: (q.oe && q.oe[L.a]) || undefined, m: q.m || 1, d: p.prk ? p.prk - p.rk : 0,
-      w: q.w ? 1 : 0,
+      no: q.o.length, at: al.map((j) => q.o[j]).join("、"), ate: q.oe ? al.map((j) => q.oe[j] || q.o[j]).join(", ") : undefined,
+      m: q.m || 1, d: p.prk ? p.prk - p.rk : 0, w: q.w ? 1 : 0, ex: q.ex, exe: q.exe,
     };
   }
   playerFinal(p) {
-    return { rk: p.rk, sc: p.score, of: this.activePlayers().length, pz: this.meta.pz || 30 };
+    const lk = (this.meta.lucky || []).some((x) => x.id === p.id);
+    return { rk: p.rk, sc: p.score, of: this.activePlayers().length, pz: this.meta.pz || 30, lk: lk ? 1 : 0 };
   }
 
   async reveal() {
@@ -557,25 +676,29 @@ export class Game extends DurableObject {
     M.phase = "reveal";
     const cnt = new Array(q.o.length).fill(0);
     const list = this.activePlayers();
+    const sw = (M.sw ?? 50) / 100; // 速度影響
+    // 複選：選的組合和答案完全相同才算對
+    const correct = (c) => (isMulti(q) ? Array.isArray(c) && sameSet(c, q.a) : c === q.a);
+    const tally = (c) => ansList(c).forEach((j) => { if (j >= 0 && j < cnt.length) cnt[j]++; });
     for (const p of list) {
       let ok = false, pts = 0, my = null;
       if (q.w) {
         // 暖身題：只統計選項、顯示對錯，不計分、不算作答數、不影響連續答對
-        if (p.a && p.a.qi === qi) { my = p.a.c; cnt[my]++; ok = my === q.a; }
+        if (p.a && p.a.qi === qi) { my = p.a.c; tally(my); ok = correct(my); }
         p.last = { qi, ok, pts: 0, my, a: q.a, of: list.length };
         continue;
       }
       if (p.a && p.a.qi === qi) {
         my = p.a.c;
-        cnt[my]++;
+        tally(my);
         p.na = (p.na || 0) + 1; // 作答題數
-        if (my === q.a) {
+        if (correct(my)) {
           ok = true;
           p.nc = (p.nc || 0) + 1;            // 答對題數
           p.tms = (p.tms || 0) + p.a.ms;     // 答對題目的作答總時間（同分比較用）
           p.streak = (p.streak || 0) + 1;
           // 倍數只乘在答題分數上，連續答對加成不加倍
-          pts = Math.round(1000 * (1 - p.a.ms / (q.sec * 1000) / 2)) * (q.m || 1);
+          pts = Math.round(1000 * (1 - sw * p.a.ms / (q.sec * 1000))) * (q.m || 1);
           if (M.streak) pts += Math.min((p.streak - 1) * STREAK_STEP, STREAK_MAX);
         }
       }
@@ -590,7 +713,8 @@ export class Game extends DurableObject {
       this.assignRanks(ranked);
       top = ranked.slice(0, 5).map((p) => ({ n: p.name, s: p.score, d: p.prk ? p.prk - p.rk : 0 }));
     }
-    M.lastRv = { qi, n: M.qs.length, q: q.q, o: q.o, qe: q.qe, oe: q.oe, a: q.a, m: q.m || 1, v: q.v ?? -1, w: q.w ? 1 : 0, nw: this.warmCount(), cnt, top, total: list.length, last: qi === M.qs.length - 1, nx: this.nextInfo() };
+    M.lastRv = { qi, n: M.qs.length, q: q.q, o: q.o, qe: q.qe, oe: q.oe, a: q.a, m: q.m || 1, v: q.v ?? -1, w: q.w ? 1 : 0, nw: this.warmCount(),
+      mu: isMulti(q) ? 1 : 0, im: q.im, oi: q.oi, ex: q.ex, exe: q.exe, cnt, top, total: list.length, last: qi === M.qs.length - 1, nx: this.nextInfo() };
     await this.ctx.storage.put("meta", M);
     await this.savePlayers(list);
     await this.scheduleAlarm();
@@ -613,7 +737,7 @@ export class Game extends DurableObject {
     M.fin = {
       top: ranked.slice(0, 5).map((p) => ({ n: p.name, s: p.score })),
       more: ranked.slice(5, pz).map((p) => ({ n: p.name, s: p.score })), // 第 6 名～得獎名次
-      pz, total: ranked.length,
+      pz, total: ranked.length, ld: M.ld ?? 0,
     };
     M.cleanupAt = Date.now() + CLEANUP_AFTER_END_MS;
     await this.ctx.storage.put("meta", M);

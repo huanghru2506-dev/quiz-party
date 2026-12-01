@@ -2,7 +2,7 @@
 (() => {
   let questions = null, conn = null, game = null; // game = { pin, hostKey, mode }
   const players = new Map(); // id -> name
-  let screen = "sSetup", nx = null, lastFin = null;
+  let screen = "sSetup", nx = null, lastFin = null, lucky = null;
   const HOST_KEY = "qp_host";
   // ---------- 背景：核心價值角色 ----------
   // 有標核心價值的題目：該角色大圖 + 該價值的顏色；其他畫面：四隻角色一起出場
@@ -10,6 +10,7 @@
   let bgIdx = 0, bgCurrent = "";
   const BASE = "linear-gradient(135deg, #283A5A 0%, #3B2C6B 55%, #6E1430 100%)";
   function bgStyle(val) {
+    if (val === "plain") return { backgroundImage: BASE, backgroundSize: "cover", backgroundPosition: "center" };
     if (val) return {
       backgroundImage: `url("${val.mascot}"), url("${val.mascot}"), radial-gradient(circle at 12% 85%, ${val.color}cc 0, transparent 55%), radial-gradient(circle at 92% 15%, ${val.color}99 0, transparent 45%), ${BASE}`,
       backgroundSize: "auto 62vh, auto 30vh, cover, cover, cover",
@@ -22,7 +23,7 @@
     };
   }
   function setBg(val) {
-    const key = val ? val.key : "all";
+    const key = val === "plain" ? "plain" : val ? val.key : "all";
     if (key === bgCurrent) return;
     bgCurrent = key;
     const next = bgLayers[1 - bgIdx];
@@ -98,6 +99,22 @@
     $("#txModal").classList.remove("hidden");
   });
   $("#txCancel").addEventListener("click", () => $("#txModal").classList.add("hidden"));
+  // 計分／獎項設定（等待加入時）
+  $("#btnSet").addEventListener("click", () => {
+    const s = game.set || {};
+    $("#s_sw").value = String(s.sw ?? 25);
+    $("#s_streak").checked = s.streak !== false;
+    $("#s_pz").value = s.pz ?? 20;
+    $("#s_ld").value = s.ld ?? 5;
+    $("#setModal").classList.remove("hidden");
+  });
+  $("#setCancel").addEventListener("click", () => $("#setModal").classList.add("hidden"));
+  $("#setSave").addEventListener("click", () => {
+    const msg = { t: "set", sw: Number($("#s_sw").value), streak: $("#s_streak").checked, pz: Number($("#s_pz").value) || 20, ld: Math.max(0, Number($("#s_ld").value) || 0) };
+    if (!conn.send(msg)) { toast("連線中斷，請稍候再試"); return; }
+    $("#setModal").classList.add("hidden");
+    toast("計分／獎項設定已更新");
+  });
   $("#txSave").addEventListener("click", () => {
     if (!conn.send({ t: "tx", tx: txRead("te_"), note: $("#txNote").value.trim() })) { toast("連線中斷，請稍候再試"); return; }
     $("#txModal").classList.add("hidden");
@@ -128,22 +145,41 @@
       res.questions.forEach((q, i) => {
         const opts = el("td");
         q.o.forEach((o, j) => {
-          const oe = q.oe && q.oe[j];
-          opts.append(el("span", { class: j === q.a ? "ans" : "", text: `${optLabel(j, q.o.length)}. ${o}${oe ? " / " + oe : ""}${j === q.a ? " ✔" : ""}　` }));
+          const oe = q.oe && q.oe[j], ok = isRight(q, j);
+          opts.append(el("span", { class: ok ? "ans" : "", text: `${optLabel(j, q.o.length)}. ${o}${oe ? " / " + oe : ""}${ok ? " ✔" : ""}　` }));
         });
         if (!q.qe) noEn++;
         const v = valueOf(q.v);
+        const kind = [Array.isArray(q.a) ? "☑ 複選" : "", q.oi ? "🖼 選項圖" : q.im ? `🖼 ${valueOf(q.im.v).animal}${IMG_LABEL[q.im.s]}` : ""].filter(Boolean).join("　");
         t.append(el("tr", {}, el("td", { text: q.w ? "暖" + (i + 1) : i + 1 - nw }), el("td", {}, v ? mascotImg(v, "mini") : null, v ? " " + v.name : "—"),
-          el("td", {}, q.q, q.qe ? el("div", { class: "muted", style: "font-size:.85em", text: "EN: " + q.qe }) : el("div", { class: "err", style: "font-size:.85em", text: "（沒有英文，英文手機會顯示中文）" })), opts,
+          el("td", {}, kind ? el("div", { style: "font-weight:800;color:var(--navy)", text: kind }) : null, q.q,
+            q.qe ? el("div", { class: "muted", style: "font-size:.85em", text: "EN: " + q.qe }) : el("div", { class: "err", style: "font-size:.85em", text: "（沒有英文，英文手機會顯示中文）" }),
+            q.ex ? el("div", { style: "font-size:.85em;color:#8A5A00", text: "💡 " + q.ex }) : null), opts,
           el("td", { text: q.sec }), el("td", { class: q.m > 1 ? "x2" : "", text: q.w ? "暖身・不計分" : "×" + q.m })));
       });
-      const head = (nw ? `🤸 暖身題 ${nw} 題（不計分）＋ 正式題 ${res.questions.length - nw} 題　` : "") + (noEn ? `⚠ 有 ${noEn} 題沒有英文翻譯` : "✔ 每一題都有英文翻譯");
+      const real = res.questions.length - nw;
+      const head = (nw ? `🤸 暖身題 ${nw} 題（不計分）＋ ` : "") + `正式題 ${real} 題　` + (noEn ? `⚠ 有 ${noEn} 題沒有英文翻譯` : "✔ 每一題都有英文翻譯");
       box.append(el("div", { class: "muted", style: "font-weight:800;margin-bottom:6px", text: head }), t);
+      $("#pick").max = Math.max(1, real - 1);
+      $("#pick").placeholder = `全部（${real} 題）`;
     }
     box.classList.toggle("hidden", !res.questions.length);
-    $("#btnCreate").disabled = !questions;
-    $("#btnCreate").textContent = questions ? `建立遊戲（${questions.length} 題）` : "建立遊戲";
+    $("#btnPreview").disabled = !questions;
+    renderCreateBtn();
   }
+  // 隨機抽題的題數（空白或超過題庫 = 全部）
+  function pickCount() {
+    const n = Math.round(Number($("#pick").value) || 0);
+    const real = questions ? questions.filter((q) => !q.w).length : 0;
+    return n > 0 && n < real ? n : 0;
+  }
+  function renderCreateBtn() {
+    $("#btnCreate").disabled = !questions;
+    if (!questions) { $("#btnCreate").textContent = "建立遊戲"; return; }
+    const nw = questions.filter((q) => q.w).length, real = questions.length - nw, k = pickCount();
+    $("#btnCreate").textContent = `建立遊戲（${nw ? `暖身 ${nw} ＋ ` : ""}${k ? `從 ${real} 題隨機抽 ${k} 題` : `${real} 題`}）`;
+  }
+  $("#pick").addEventListener("input", renderCreateBtn);
 
   $("#file").addEventListener("change", async (e) => {
     const f = e.target.files[0];
@@ -165,7 +201,8 @@
       const r = await fetch(API + "/api/games", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: "Bearer " + pw },
-        body: JSON.stringify({ mode, streak: $("#streak").checked, questions, note: $("#note").value.trim(), pz: Number($("#pz").value) || 30, tx: txRead("ts_") }),
+        body: JSON.stringify({ mode, streak: $("#streak").checked, questions, note: $("#note").value.trim(), pz: Number($("#pz").value) || 20,
+          ld: Math.max(0, Number($("#ld").value) || 0), sw: Number($("#sw").value), pick: pickCount(), tx: txRead("ts_") }),
       });
       const data = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(data.error || "建立失敗（" + r.status + "）");
@@ -243,7 +280,9 @@
         applyTx();
         setOnline(m.on);
         $("#btnEnd").classList.toggle("hidden", m.ph === "end" || m.ph === "lobby");
-        if (m.qs) $("#prepMsg").textContent = `目前題目：${countText(m.qs, m.nw)}`;
+        game.set = m.set || {};
+        lucky = m.lucky;
+        if (m.qs) $("#prepMsg").textContent = `目前題目：${countText(m.qs, m.nw)}｜速度影響 ${game.set.sw}%｜得獎前 ${game.set.pz} 名｜參加獎 ${game.set.ld} 位`;
         players.clear();
         m.players.forEach((p) => players.set(p.id, p.n));
         nx = m.nx;
@@ -277,6 +316,7 @@
         applyTx(); renderLobbyInfo();
         break;
       case "export": downloadCsv(m.pin, m.rows); break;
+      case "lucky": lucky = m.lucky; showLucky(m.anim, m.pool); break;
       case "err":
         toast(m.msg, 5000);
         if (m.code === "auth" || m.code === "nopin" || m.code === "ended") {
@@ -460,32 +500,42 @@
 
   // ---------- 題目 ----------
   let qTimer = null, readyTimer = null;
-  function tagsFor(q) {
-    const span = el("span", { style: "display:inline-flex;gap:10px;align-items:center" });
-    const v = valueOf(q.v);
+  // reveal = 公布答案畫面（圖片題這時才顯示核心價值）
+  function tagsFor(q, reveal) {
+    const span = el("span", { style: "display:inline-flex;gap:10px;align-items:center;flex-wrap:wrap" });
+    const v = !reveal && hideValue(q) ? null : valueOf(q.v);
+    if (q.mu) span.append(el("span", { class: "mtag" }, "☑ 複選", enSub("Select all", "en-in")));
+    if (hideValue(q)) span.append(el("span", { class: "mtag" }, "🖼 圖片題", enSub("Picture", "en-in")));
     if (v) span.append(el("span", { class: "vchip", style: `background:${v.color}` }, el("span", { class: "ico" }, mascotImg(v)), v.name, enSub(v.en, "en-in")));
     if (q.w) span.append(el("span", { class: "mchip warm" }, "🤸 暖身・不計分", enSub("Practice", "en-in")));
     else if (q.m > 1) span.append(el("span", { class: "mchip", text: `⚡ ×${q.m} 分數` }));
     return span;
   }
-  function renderOpts(box, q, correct) {
+  function renderOpts(box, q) {
     box.innerHTML = "";
     q.o.forEach((text, i) => {
-      const cls = "opt " + optClass(i, q.o.length) + (correct !== undefined ? (i === correct ? " right" : " dim") : "");
       const oe = q.oe && q.oe[i];
-      const d = el("div", { class: cls }, el("span", { class: "letter", text: optLabel(i, q.o.length) }),
+      const d = el("div", { class: "opt " + optClass(i, q.o.length) }, el("span", { class: "letter", text: optLabel(i, q.o.length) }),
+        q.oi ? mascotPic(q.oi[i], "head") : null,
         el("span", { class: "otext" }, text, oe && oe !== text ? enSub(oe) : null));
-      if (correct === i) d.append(el("span", { class: "tick", text: "✔" }));
       box.append(d);
     });
+  }
+  // 題目區：圖片（作答時剪影／局部；公布時換成原圖）+ 題目文字 + 英文
+  function renderTitle(box, q, reveal) {
+    box.innerHTML = "";
+    box.classList.toggle("hasimg", !!q.im);
+    if (q.im) box.append(mascotPic(q.im.v, reveal ? "full" : q.im.s, "qimg"));
+    box.append(el("div", {}, q.q, enSub(q.qe)));
   }
 
   function showQuestion(q, ac) {
     clearInterval(qTimer); clearInterval(readyTimer);
-    bgForValue(q.v);
+    // 圖片題：背景不放角色（牌子上的字會洩漏答案）
+    if (hideValue(q)) setBg("plain"); else bgForValue(q.v);
     $("#qNo").textContent = qLabel(q, "zh");
     const tags = $("#qTags"); tags.innerHTML = ""; tags.append(tagsFor(q));
-    const qt = $("#qTitle"); qt.textContent = q.q; if (q.qe) qt.append(enSub(q.qe));
+    renderTitle($("#qTitle"), q, false);
     $("#aCount").textContent = ac || 0;
     $("#qOpts").innerHTML = "";
     const t0 = performance.now();
@@ -500,13 +550,14 @@
   }
 
   function showReady(q, t0) {
-    const v = valueOf(q.v);
+    const v = hideValue(q) ? null : valueOf(q.v);
     $("#rdNo").textContent = qLabel(q, "zh", false);
     const vb = $("#rdValue"); vb.innerHTML = "";
     if (v) {
       const pic = el("div", { class: "pic" }); pic.style.backgroundImage = `url("${v.mascot}")`;
       vb.append(pic, el("span", {}, v.name, enSub(v.en, "en-in")));
-    }
+    } else if (hideValue(q)) vb.append(el("span", {}, "🖼 圖片題", enSub("Picture question", "en-in")));
+    if (q.mu) vb.append(el("span", { class: "mtag", style: "font-size:1.6rem" }, "☑ 複選題", enSub("Select all that apply", "en-in")));
     const mb = $("#rdMult"); mb.innerHTML = "";
     if (q.w) mb.append(el("span", { class: "mbanner warm" }, "🤸 暖身題・不計分", enSub("Practice – no points", "en-in")));
     else if (q.nw && q.i === q.nw) mb.append(el("div", { class: "mbanner", style: "margin-bottom:10px" }, "🚀 暖身結束，正式開始！", enSub("Warm-up over – now it counts!", "en-in")));
@@ -568,8 +619,11 @@
     bgForValue(rv.v);
     nx = rv.nx;
     $("#rNo").textContent = `${qLabel(rv, "zh")}・答案揭曉`;
-    const tags = $("#rTags"); tags.innerHTML = ""; tags.append(tagsFor(rv));
-    const rt = $("#rTitle"); rt.textContent = rv.q; if (rv.qe) rt.append(enSub(rv.qe));
+    const tags = $("#rTags"); tags.innerHTML = ""; tags.append(tagsFor(rv, true));
+    renderTitle($("#rTitle"), rv, true);
+    const ex = $("#rExplain"); ex.innerHTML = "";
+    ex.classList.toggle("hidden", !rv.ex);
+    if (rv.ex) ex.append("💡 " + rv.ex, enSub(rv.exe));
     $("#btnNext").textContent = rv.last ? "看最終結果 🏆" : "下一題 ▶";
     const max = Math.max(1, ...rv.cnt);
     const bars = $("#bars");
@@ -578,7 +632,7 @@
       const fill = el("div", { class: "fill " + optClass(i, rv.o.length) });
       fill.style.height = "0%";
       bars.append(el("div", { class: "bar" }, el("div", { class: "num", text: c }), fill,
-        el("div", { class: "lab", text: optLabel(i, rv.o.length) + (i === rv.a ? " ✔" : "") })));
+        el("div", { class: "lab", text: optLabel(i, rv.o.length) + (isRight(rv, i) ? " ✔" : "") })));
       requestAnimationFrame(() => requestAnimationFrame(() => { fill.style.height = (c / max) * 80 + "%"; }));
     });
     renderBoard($("#top5"), rv.top, 0);
@@ -624,6 +678,7 @@
     const more = (fin.more || []).length;
     $("#btnMore").textContent = `🎁 得獎名單 第 6–${5 + more} 名 ▶`;
     $("#btnMore").classList.toggle("hidden", !more);
+    renderLuckyBtns();
     go("sFinal");
     const showStep = (idx) => { const s = steps[idx]; if (s) { s.classList.remove("hide"); s.classList.add("pop"); } };
     if (!animate) { renderBoard($("#rest"), fin.top.slice(3), 3); Confetti.rain(2); return; }
@@ -667,13 +722,54 @@
     Confetti.burst({ count: 90, y: 0.2 });
   }
 
+  // ---------- 參加獎（只抽一次，結果保存在後端） ----------
+  function luckyCount() { return (lastFin && lastFin.ld) ?? (game.set && game.set.ld) ?? 0; }
+  function renderLuckyBtns() {
+    const n = luckyCount();
+    ["#btnLucky", "#btnLucky2"].forEach((s) => {
+      $(s).classList.toggle("hidden", !n);
+      $(s).textContent = lucky ? "🍀 參加獎名單" : `🍀 抽參加獎（${n} 位）`;
+    });
+  }
+  function askLucky() {
+    if (lucky) { showLucky(false); return; }
+    if (!confirm(`要從沒進前 ${lastFin ? lastFin.pz : ""} 名、每一題都有作答的同仁中，抽出 ${luckyCount()} 位參加獎嗎？\n（只會抽一次，結果會保留）`)) return;
+    if (!conn.send({ t: "draw" })) toast("連線中斷，請稍候再試");
+  }
+  let luckyTimers = [];
+  function showLucky(anim, pool) {
+    luckyTimers.forEach(clearTimeout); luckyTimers = [];
+    finTimers.forEach(clearTimeout); finTimers = [];
+    renderLuckyBtns();
+    const list = lucky || [];
+    $("#lkTitle").textContent = `🍀 參加獎（${list.length} 位）`;
+    $("#lkNote").textContent = !list.length ? "沒有符合資格的同仁（需要每一題都有作答、且沒進得獎名次）" :
+      pool != null ? `從 ${pool} 位「每一題都有作答、沒進前 ${lastFin ? lastFin.pz : ""} 名」的同仁中隨機抽出` : "";
+    const box = $("#lkList");
+    box.innerHTML = "";
+    const cards = list.map(() => { const c = el("div", { class: "lk rolling", text: "？" }); box.append(c); return c; });
+    go("sLucky");
+    if (!anim) { cards.forEach((c, i) => { c.textContent = list[i]; c.className = "lk done"; }); return; }
+    // 一位一位揭曉：名字滾動 → 停下
+    const names = list.length ? list : [];
+    let t = 300;
+    cards.forEach((c, i) => {
+      const start = t;
+      luckyTimers.push(setTimeout(() => Sound.play("drumroll", 1.2), start));
+      for (let k = 0; k < 14; k++) luckyTimers.push(setTimeout(() => { c.textContent = pick([...players.values()].concat(names)); }, start + k * 90));
+      luckyTimers.push(setTimeout(() => { c.textContent = names[i]; c.className = "lk done"; Sound.play("reveal"); Confetti.burst({ count: 50, y: 0.4 }); }, start + 1400));
+      t += 1900;
+    });
+    luckyTimers.push(setTimeout(() => { Sound.play("fanfare"); Confetti.rain(3); }, t));
+  }
+
   // ---------- 下載完整排名（CSV，Excel 可直接開） ----------
   function requestExport() {
     if (!conn || !conn.send({ t: "export" })) toast("連線中斷，請稍候再試");
   }
   function downloadCsv(pin, rows) {
     const esc = (v) => { const s = String(v ?? ""); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-    const head = ["名次", "暱稱（工號＋名稱）", "總分", "答對題數", "作答題數", "答對題平均作答秒數"];
+    const head = ["名次", "暱稱（工號＋名稱）", "總分", "答對題數", "作答題數", "答對題平均作答秒數", "參加獎"];
     const csv = "﻿" + [head, ...rows].map((r) => r.map(esc).join(",")).join("\r\n");
     const d = new Date(), pad = (n) => String(n).padStart(2, "0");
     const a = document.createElement("a");
@@ -684,10 +780,72 @@
     toast(`已下載完整排名（${rows.length} 人）`);
   }
 
+  // ---------- 題目預告（含答案與解說，中英對照；選項是原檔順序，正式遊戲會打亂） ----------
+  function openPreview(qs) {
+    const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+    const abs = (v) => new URL(v.mascot, location.href).href;
+    const title = txt(game ? game.tx : txRead("ts_"), "title");
+    const note = $("#note").value.trim() || (game && game.note) || "";
+    const real = qs.filter((q) => !q.w), nw = qs.length - real.length, k = pickCount();
+    const pic = (vi, s) => { const v = valueOf(vi); const pos = s === "zoom" ? ZOOM_AT[v.key] : s === "head" ? HEAD_AT[v.key] : ""; return `<div class="pic ${s}" style="background-image:url('${abs(v)}');${pos ? `background-position:${pos}` : ""}"></div>`; };
+    let n = 0;
+    const cards = qs.map((q) => {
+      const v = valueOf(q.v);
+      const label = q.w ? `暖身 Warm-up` : `Q${++n}`;
+      const tags = [q.w ? "🤸 暖身・不計分" : "", Array.isArray(q.a) ? "☑ 複選 Select all" : q.o.length === 2 ? "⭕ 是非 True/False" : "", q.im || q.oi ? "🖼 圖片題 Picture" : "",
+        v ? `${v.name} ${v.en}` : ""].filter(Boolean).map((t) => `<span class="tag"${v && t.startsWith(v.name) ? ` style="background:${v.color};color:#fff"` : ""}>${esc(t)}</span>`).join("");
+      const img = q.im ? `<div class="imgs">${pic(q.im.v, q.im.s)}${q.im.s !== "full" ? `<span class="arrow">➜</span>${pic(q.im.v, "full")}` : ""}</div>` : "";
+      const opts = q.o.map((o, j) => {
+        const ok = isRight(q, j), oe = q.oe && q.oe[j];
+        return `<li class="${ok ? "ok" : ""}">${q.oi ? pic(q.oi[j], "head") : ""}<b>${optLabel(j, q.o.length)}</b> ${esc(o)}${oe && oe !== o ? ` <i>${esc(oe)}</i>` : ""}${ok ? ' <span class="mark">✔</span>' : ""}</li>`;
+      }).join("");
+      const ans = ansArr(q.a).map((j) => `${q.o[j]}${q.oe && q.oe[j] ? " / " + q.oe[j] : ""}`).join("、");
+      return `<section class="card"><div class="head"><span class="no">${label}</span>${tags}</div>${img}
+        <h3>${esc(q.q)}${q.qe ? `<i>${esc(q.qe)}</i>` : ""}</h3><ul class="${q.oi ? "picopts" : ""}">${opts}</ul>
+        <div class="ans">✅ 答案 Answer：${esc(ans)}</div>${q.ex ? `<div class="ex">💡 ${esc(q.ex)}${q.exe ? `<i>${esc(q.exe)}</i>` : ""}</div>` : ""}</section>`;
+    }).join("");
+    const html = `<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}・題目預告</title><style>
+      body{margin:0;font-family:"Microsoft JhengHei","PingFang TC","Noto Sans TC",sans-serif;color:#1E2A40;background:#F3F6FB}
+      .wrap{max-width:860px;margin:0 auto;padding:24px 16px 60px}
+      header{background:linear-gradient(135deg,#283A5A,#3B2C6B 60%,#8A1630);color:#fff;border-radius:18px;padding:22px 26px;margin-bottom:18px;border-top:8px solid #E60A14}
+      header h1{margin:0 0 6px;font-size:1.9rem} header p{margin:4px 0;opacity:.92;font-weight:700}
+      .mascots{display:flex;gap:10px;margin-top:10px}.mascots img{width:76px;height:76px;object-fit:contain;background:#fff;border-radius:14px}
+      .card{background:#fff;border-radius:16px;padding:16px 20px;margin:0 0 14px;box-shadow:0 2px 10px rgba(0,0,0,.08);break-inside:avoid}
+      .head{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.no{background:#E60A14;color:#fff;font-weight:900;border-radius:999px;padding:3px 12px}
+      .tag{background:#EEF1F7;border-radius:999px;padding:3px 10px;font-size:.85rem;font-weight:800}
+      h3{margin:10px 0 8px;font-size:1.2rem}h3 i,li i,.ex i{display:block;font-style:normal;font-weight:600;color:#5B6478;font-size:.9em}
+      ul{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:1fr 1fr;gap:6px}ul li{background:#F6F8FC;border-radius:10px;padding:7px 10px;font-weight:700}
+      li.ok{background:#E3F6EA;outline:2px solid #2B9348}.mark{color:#2B9348;font-weight:900}
+      .picopts li{display:flex;flex-direction:column;align-items:center;text-align:center}
+      .pic{width:120px;height:120px;background-size:contain;background-repeat:no-repeat;background-position:center}
+      .pic.sil{filter:brightness(0)}.pic.zoom{background-size:420%;border-radius:12px;background-color:#fff;outline:2px solid #E3E7EF}
+      .pic.head{width:100px;height:80px;background-size:220%}
+      .imgs{display:flex;align-items:center;gap:14px;margin-top:10px}.arrow{font-size:1.6rem;color:#8A94A8}
+      .ans{margin-top:10px;font-weight:900;color:#2B9348}.ex{margin-top:6px;background:#FFF7DD;border-radius:10px;padding:8px 12px;font-weight:700}
+      .bar{position:sticky;top:0;background:#F3F6FB;padding:10px 0;display:flex;gap:10px;justify-content:flex-end}
+      .bar button{font:inherit;font-weight:800;border:0;border-radius:10px;padding:10px 18px;background:#283A5A;color:#fff;cursor:pointer}
+      @media print{.bar{display:none}body{background:#fff}.card{box-shadow:none;border:1px solid #DDE2EC}header{-webkit-print-color-adjust:exact;print-color-adjust:exact}.no,.tag,li.ok,.ex{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+      @media (max-width:560px){ul{grid-template-columns:1fr}}
+    </style></head><body><div class="wrap">
+      <div class="bar"><button onclick="print()">🖨 列印／另存 PDF</button></div>
+      <header><h1>📖 ${esc(title)}・題目預告 Question Preview</h1>${note ? `<p>📅 ${esc(note)}</p>` : ""}
+        <p>共 ${real.length} 題${nw ? `（另有暖身 ${nw} 題）` : ""}${k ? `，當天隨機出其中 ${k} 題` : ""}。先把答案記起來，當天搶答更快！</p>
+        <p>${real.length} questions${nw ? ` (+${nw} warm-up)` : ""}${k ? `; ${k} of them will be picked at random on the day` : ""}. Learn the answers now and be faster on the day!</p>
+        <p style="opacity:.8;font-size:.9rem">※ 正式遊戲的選項順序會打亂，請記住「答案內容」，不要只記 A、B、C、D。<br>※ Options will be shuffled in the game, so remember the answer itself, not the letter.</p>
+        <div class="mascots">${VALUES.map((v) => `<img src="${abs(v)}" alt="${esc(v.animal)}">`).join("")}</div></header>
+      ${cards}</div></body></html>`;
+    const w = window.open("", "_blank");
+    if (!w) { toast("瀏覽器擋住了新視窗，請允許彈出視窗後再按一次"); return; }
+    w.document.open(); w.document.write(html); w.document.close();
+  }
+
   // ---------- 按鈕 ----------
   $("#btnMore").addEventListener("click", showWinners);
   $("#btnBack").addEventListener("click", () => go("sFinal"));
-  ["#btnExport", "#btnExport2", "#btnExport3"].forEach((s) => $(s).addEventListener("click", requestExport));
+  $("#lkBack").addEventListener("click", () => { luckyTimers.forEach(clearTimeout); luckyTimers = []; lastFin && (lastFin.more || []).length ? showWinners() : go("sFinal"); });
+  ["#btnLucky", "#btnLucky2"].forEach((s) => $(s).addEventListener("click", askLucky));
+  ["#btnExport", "#btnExport2", "#btnExport3", "#btnExport4"].forEach((s) => $(s).addEventListener("click", requestExport));
+  $("#btnPreview").addEventListener("click", () => questions && openPreview(questions));
   $("#btnStart").addEventListener("click", () => conn.send({ t: "start" }));
   $("#btnReveal").addEventListener("click", () => conn.send({ t: "reveal" }));
   $("#btnNext").addEventListener("click", () => conn.send({ t: "next" }));
@@ -699,7 +857,7 @@
   });
   // 鍵盤／簡報筆：空白鍵、右鍵、PageDown = 開始 / 顯示答案 / 下一題
   document.addEventListener("keydown", (e) => {
-    if (e.target.tagName === "INPUT" || !conn || !$("#drawer").classList.contains("hidden") || !$("#txModal").classList.contains("hidden")) return;
+    if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || !conn || !$("#drawer").classList.contains("hidden") || !$("#txModal").classList.contains("hidden") || !$("#setModal").classList.contains("hidden")) return;
     if (e.key !== " " && e.key !== "PageDown" && e.key !== "ArrowRight") return;
     e.preventDefault();
     if (!$("#ready").classList.contains("hidden")) return;

@@ -27,6 +27,8 @@
       answer: (l, t) => `正確答案：${l}　${t}`, myRankT: "你們這桌的名次", myRank: "你的名次", fRank: (rk) => `第 ${rk} 名`,
       fScore: (s, of, team) => `${s} 分（共 ${of} ${team ? "桌" : "人"}）`, top3: "🏆 恭喜得獎！請看大螢幕",
       badPin: "PIN 是 6 位數字", noName: "請輸入暱稱",
+      multi: "☑ 複選題：選出所有正確答案", submit: "送出答案", pickOne: "請至少選一個", picture: "🖼 圖片題", ex: "💡 ",
+      lucky: "🎉 你抽中參加獎！請保留此畫面，依主持人說明領獎",
       warm: "🤸 暖身題・不計分", warmGo: "🚀 暖身結束，正式開始！", warmOver: "🚀 暖身結束，下一題開始計分！", warmRank: "練習一下～正式題目才開始計分與排名",
     },
     en: {
@@ -42,6 +44,8 @@
       answer: (l, t) => `Correct answer: ${l}  ${t}`, myRankT: "Your table's rank", myRank: "Your rank", fRank: (rk) => `#${rk}`,
       fScore: (s, of, team) => `${s} pts (${of} ${team ? "table" : "player"}${of === 1 ? "" : "s"})`, top3: "🏆 You won! Watch the big screen",
       badPin: "The PIN has 6 digits", noName: "Please enter a nickname",
+      multi: "☑ Select ALL correct answers", submit: "Submit", pickOne: "Pick at least one", picture: "🖼 Picture question", ex: "💡 ",
+      lucky: "🎉 You won a lucky-draw prize! Keep this screen and follow the host's instructions to claim it",
       warm: "🤸 Practice – no points", warmGo: "🚀 Warm-up over – now it counts!", warmOver: "🚀 Warm-up over – the next question counts!", warmRank: "Just practice – points and ranking start with the real questions",
     },
   };
@@ -200,6 +204,9 @@
         if (m.nx && m.nx.m > 1) { buzz([60, 40, 60]); Sound.play("multiplier"); }
         break;
       case "fin": showFinal(m.fin); break;
+      case "lucky":
+        if (view.f) { view.f.lk = 1; showFinal(view.f); buzz([80, 50, 80, 50, 200]); Sound.play("correct"); }
+        break;
       case "tx":
         note = m.note || "";
         applyTx(m.tx);
@@ -238,16 +245,17 @@
   }
 
   function renderReadyText(q) {
-    const v = valueOf(q.v);
+    const v = hideValue(q) ? null : valueOf(q.v);
     $("#rdNo").textContent = qLabel(q, lang);
-    $("#rdValue").textContent = v ? vName(v) : T("ready");
+    $("#rdValue").textContent = v ? vName(v) : hideValue(q) ? T("picture") : T("ready");
     const mb = $("#rdMult"); mb.innerHTML = "";
+    if (q.mu) mb.append(el("div", { class: "pill", style: "margin-bottom:8px", text: T("multi") }));
     if (q.w) mb.append(el("span", { class: "mbanner warm", text: T("warm") }));
     else if (q.nw && q.i === q.nw) mb.append(el("div", { class: "pill", style: "margin-bottom:8px", text: T("warmGo") }));
     if (!q.w && q.m > 1) mb.append(el("span", { class: "mbanner", text: T("multBanner", q.m) }));
   }
   function showReady(q, t0) {
-    const v = valueOf(q.v);
+    const v = hideValue(q) ? null : valueOf(q.v);
     const pic = $("#rdPic");
     if (v) { pic.style.backgroundImage = `url("${v.mascot}")`; pic.classList.remove("hidden"); }
     else pic.classList.add("hidden");
@@ -268,11 +276,16 @@
 
   function renderQuestionText(q) {
     $("#qNo").textContent = qLabel(q, lang);
-    $("#qText").textContent = qText(q);
+    const qt = $("#qText"); qt.innerHTML = "";
+    if (q.im) qt.append(mascotPic(q.im.v, q.im.s, "qimg"));
+    if (q.mu) qt.append(el("div", { class: "pill gold", style: "display:inline-block;margin-bottom:6px;font-size:.9rem", text: T("multi") }), el("br"));
+    qt.append(qText(q));
     $("#answers").querySelectorAll("button .txt").forEach((s, i) => (s.textContent = oText(q, i)));
+    const sb = $("#mSubmit"); if (sb) sb.textContent = T("submit");
   }
+  let picked = new Set(); // 複選題目前選了哪些
   function openAnswers(q, t0) {
-    const v = valueOf(q.v);
+    const v = hideValue(q) ? null : valueOf(q.v);
     const tag = $("#qTag"); tag.innerHTML = "";
     if (v) tag.append(mascotImg(v, "mini"));
     if (q.w) tag.append("🤸");
@@ -280,12 +293,15 @@
     const box = $("#answers");
     box.innerHTML = "";
     box.classList.toggle("two", q.o.length === 2);
+    picked = new Set();
     q.o.forEach((_, i) => {
       const b = el("button", { class: optClass(i, q.o.length), type: "button" },
-        el("span", { class: "letter", text: optLabel(i, q.o.length) }), el("span", { class: "txt" }));
-      b.addEventListener("click", () => answer(i));
+        el("span", { class: "letter", text: optLabel(i, q.o.length) }), q.oi ? mascotPic(q.oi[i], "head") : null, el("span", { class: "txt" }));
+      b.addEventListener("click", () => (q.mu ? toggle(i, b) : answer(i)));
       box.append(b);
     });
+    const old = $("#mSubmit"); if (old) old.remove();
+    if (q.mu) box.after(el("button", { class: "btn gold msubmit", id: "mSubmit", type: "button", onclick: () => submitMulti() }));
     renderQuestionText(q);
     const endAt = t0 + q.rem, total = q.sec * 1000;
     if (endAt - performance.now() <= 0) { waitScreen("timeUp"); return; }
@@ -297,7 +313,12 @@
       $("#qBar").style.width = (left / total) * 100 + "%";
       $("#qBar").style.background = s <= 5 ? "#FF5A6A" : "";
       if (s !== last) { last = s; $("#qTimer").textContent = s; if (s <= 3 && s > 0) Sound.play("tick"); }
-      if (left <= 0) { clearInterval(qTimer); waitScreen("timeUpLook"); }
+      if (left <= 0) {
+        clearInterval(qTimer);
+        // 複選題時間到：已經選了就自動送出（後端有 0.5 秒寬限）
+        if (q.mu && picked.size && conn.send({ t: "ans", q: q.i, c: [...picked] })) { answered(); return; }
+        waitScreen("timeUpLook");
+      }
     };
     tick();
     qTimer = setInterval(tick, 100);
@@ -306,6 +327,17 @@
   function answer(i) {
     if (!curQ) return;
     if (conn.send({ t: "ans", q: curQ.i, c: i })) { buzz(40); answered(); }
+    else toast(T("lostTap"));
+  }
+  function toggle(i, b) {
+    if (picked.has(i)) picked.delete(i); else picked.add(i);
+    b.classList.toggle("sel", picked.has(i));
+    buzz(15);
+  }
+  function submitMulti() {
+    if (!curQ) return;
+    if (!picked.size) { toast(T("pickOne")); return; }
+    if (conn.send({ t: "ans", q: curQ.i, c: [...picked].sort((x, y) => x - y) })) { buzz(40); answered(); }
     else toast(T("lostTap"));
   }
   function answered() {
@@ -347,7 +379,11 @@
       if (valueOf(lv)) rl.append(mascotImg(valueOf(lv), "mascot-line"));
       rl.append(el("span", { text: line }));
     }
-    $("#rAns").textContent = r.ok ? "" : T("answer", optLabel(r.a, r.no), (EN() && r.ate) || r.at);
+    $("#rAns").textContent = r.ok ? "" : T("answer", ansArr(r.a).map((j) => optLabel(j, r.no)).join(""), (EN() && r.ate) || r.at);
+    const ex = $("#rEx"); ex.innerHTML = "";
+    const exText = (EN() && r.exe) || r.ex;
+    ex.classList.toggle("hidden", !exText);
+    if (exText) ex.textContent = T("ex") + exText;
     nextNote("#rNext", nx);
     show("sResult");
     if (quiet) return;
@@ -365,11 +401,13 @@
     $("#fRank").textContent = (f.rk === 1 ? "🥇 " : f.rk === 2 ? "🥈 " : f.rk === 3 ? "🥉 " : "") + T("fRank", f.rk);
     $("#fScore").textContent = T("fScore", f.sc, f.of, team);
     const win = f.rk <= (f.pz || 30);
-    $("#fMsg").textContent = f.rk <= 3 ? T("top3") : win ? txt(tx, "win", lang).replace(/\{N\}/g, f.pz || 30) : txt(tx, "lose", lang);
+    $("#fMsg").textContent = f.rk <= 3 ? T("top3") : win ? txt(tx, "win", lang).replace(/\{N\}/g, f.pz || 30) : f.lk ? T("lucky") : txt(tx, "lose", lang);
+    $("#fMsg").classList.toggle("pill", !!f.lk && !win);
+    $("#fMsg").classList.toggle("gold", !!f.lk && !win);
     setScore(f.sc);
     show("sFinal");
     if (quiet) return;
-    if (win) Confetti.rain(4); else Confetti.burst({ count: 60 });
+    if (win || f.lk) Confetti.rain(4); else Confetti.burst({ count: 60 });
   }
 
   // ---------- 加入 ----------

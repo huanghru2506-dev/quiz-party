@@ -12,8 +12,26 @@ const VALUES = [
   { key: "learning", name: "持續學習", en: "Continuous Learning", animal: "寄居蟹", animalEn: "Hermit Crab", img: "learning", color: "#E8590C" },
 ];
 VALUES.forEach((v) => (v.mascot = `img/mascot/${v.img}.png`));
+// 圖片題「局部」放大的位置（海豚尾巴、鮭魚尾巴、企鵝眼睛和嘴、寄居蟹的殼；避開手上的牌子）
+const ZOOM_AT = { speed: "66% 100%", execution: "39% 100%", ownership: "50% 24%", learning: "89% 4%" };
+// 選項圖只露出臉（牌子上有核心價值名稱，要切掉）
+const HEAD_AT = { speed: "61% 8%", execution: "34% 0%", ownership: "50% 8%", learning: "50% 19%" };
 const valueOf = (v) => (v >= 0 && v < VALUES.length ? VALUES[v] : null);
 function mascotImg(v, cls = "mascot") { return el("img", { class: cls, src: v.mascot, alt: `${v.animal}（${v.name}）`, draggable: "false" }); }
+// 圖片題用的角色圖：s = full 原圖／sil 剪影／zoom 局部／head 只露出頭（選項圖，看不到牌子）
+function mascotPic(vi, s, cls = "") {
+  const v = valueOf(vi);
+  const d = el("div", { class: `mpic ${s} ${cls}`, role: "img", "aria-label": s === "full" || s === "head" ? v.animal : "?" });
+  d.style.backgroundImage = `url("${v.mascot}")`;
+  if (s === "zoom") d.style.backgroundPosition = ZOOM_AT[v.key];
+  if (s === "head") d.style.backgroundPosition = HEAD_AT[v.key];
+  return d;
+}
+// 正確答案：單選 = 數字、複選 = 陣列
+const ansArr = (a) => (Array.isArray(a) ? a : [a]);
+const isRight = (q, i) => ansArr(q.a).includes(i);
+// 圖片題作答時不顯示核心價值（角色和牌子會洩漏答案），公布答案時才顯示
+const hideValue = (q) => !!(q.im || q.oi);
 
 // 畫面上可以由主持人修改的文字（空白 = 用預設值）。英文版存在 <k>En。後端 worker/src/index.js 的 TX_KEYS 要同步
 const TX_FIELDS = [

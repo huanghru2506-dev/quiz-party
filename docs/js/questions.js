@@ -35,8 +35,34 @@ function parseAnswer(raw, opts) {
     if (/^(X|✕|×|錯|否|FALSE|F)$/i.test(s)) return 1;
   }
   const byText = opts.findIndex((o) => o === s);
-  return byText; // -1 = 找不到
+  if (byText >= 0) return byText;
+  // 複選：AC、A,C、A、C、A C → [0, 2]
+  const letters = s.toUpperCase().replace(/[\s,，、/＋+]/g, "");
+  if (/^[A-D]{2,4}$/.test(letters)) {
+    const set = [...new Set([...letters].map((ch) => ch.charCodeAt(0) - 65))].sort((x, y) => x - y);
+    return set.length > 1 ? set : set[0];
+  }
+  return -1; // 找不到
 }
+
+// 角色名稱 → 0–3（海豚、速度、speed、dolphin 都可以）
+function mascotIndex(s) {
+  const t = String(s ?? "").trim().toLowerCase();
+  if (!t) return -1;
+  return VALUES.findIndex((v) => [v.animal, v.name, v.key, v.en.toLowerCase(), v.animalEn.toLowerCase()].includes(t));
+}
+// 圖片欄：海豚／海豚剪影／海豚局部／選項圖
+function parseImage(raw) {
+  const s = String(raw ?? "").trim();
+  if (!s) return null;
+  if (/^(選項圖|選項圖片|options?)$/i.test(s)) return { opt: true };
+  const m = s.match(/^(.+?)(剪影|局部|silhouette|zoom)?$/i);
+  const v = mascotIndex(m[1]);
+  if (v < 0) return { bad: true };
+  const st = !m[2] ? "full" : /剪影|silhouette/i.test(m[2]) ? "sil" : "zoom";
+  return { v, s: st };
+}
+const IMG_LABEL = { full: "", sil: "剪影", zoom: "局部" };
 
 // 核心價值：空白 → -1；看不懂 → -2
 function valueIndex(raw) {
@@ -57,11 +83,14 @@ function normalize(list, defSec) {
     // 英文版（選填）：跟著中文選項的位置對齊
     const qe = String(r.qe ?? "").trim();
     const oe = keep.map((j) => String((r.oe || [])[j] ?? "").trim());
-    const a = typeof r.a === "number" && r.rawIndex ? r.a : parseAnswer(r.a, o);
+    let a = r.rawIndex ? r.a : parseAnswer(r.a, o);
+    if (Array.isArray(a)) a = a.length === 1 ? a[0] : [...new Set(a)].sort((x, y) => x - y);
     let sec = Number(String(r.sec ?? "").trim() || defSec);
     if (!q) return errs.push(`第 ${n} 題：沒有題目文字`);
     if (o.length < 2 || o.length > 4) return errs.push(`第 ${n} 題：選項要 2–4 個`);
-    if (a < 0 || a >= o.length) return errs.push(`第 ${n} 題：看不懂答案「${r.a}」（請填 A、B、C、D）`);
+    const al = Array.isArray(a) ? a : [a];
+    if (al.some((x) => !Number.isInteger(x) || x < 0 || x >= o.length)) return errs.push(`第 ${n} 題：看不懂答案「${r.a}」（單選填 A、B、C、D；複選填 AC 這種，例如 ABD）`);
+    if (al.length > 1 && o.length === 2) return errs.push(`第 ${n} 題：是非題只能有一個答案`);
     if (!(sec >= 5 && sec <= 120)) return errs.push(`第 ${n} 題：秒數要在 5–120 之間`);
     const mRaw = String(r.m ?? "").trim().replace(/^[x×X＊*]/, "");
     const m = mRaw === "" ? 1 : Number(mRaw);
@@ -73,6 +102,18 @@ function normalize(list, defSec) {
     if (m === 0) item.w = 1;
     if (qe) item.qe = qe;
     if (oe.some((x) => x)) item.oe = oe;
+    // 圖片
+    const img = parseImage(r.img);
+    if (img && img.bad) return errs.push(`第 ${n} 題：看不懂圖片「${r.img}」（填 海豚、海豚剪影、海豚局部 或 選項圖）`);
+    if (img && img.opt) {
+      const oi = o.map(mascotIndex);
+      if (oi.some((x) => x < 0)) return errs.push(`第 ${n} 題：選項圖的選項要填角色名稱（海豚／鮭魚／企鵝／寄居蟹）`);
+      item.oi = oi;
+    } else if (img) item.im = { v: img.v, s: img.s };
+    // 答案解說
+    const ex = String(r.ex ?? "").trim(), exe = String(r.exe ?? "").trim();
+    if (ex) item.ex = ex;
+    if (exe) item.exe = exe;
     out.push(item);
   });
   if (!errs.length && out.length && out.every((x) => x.w)) errs.push("除了暖身題（倍數 0），至少還要有 1 題正式題目");
@@ -90,13 +131,14 @@ function parseQuestionFile(name, buf, defSec) {
     return normalize(list.map((r) => {
       const o = r.options || r.o || [];
       const ans = r.answer ?? r.a;
-      return { q: r.question ?? r.q, o, a: ans, rawIndex: typeof ans === "number", sec: r.seconds ?? r.sec, m: r.warmup || r.w ? 0 : r.multiplier ?? r.m, v: r.value ?? r.v,
-        qe: r.question_en ?? r.qe, oe: r.options_en ?? r.oe };
+      const raw = typeof ans === "number" || (Array.isArray(ans) && ans.every((x) => typeof x === "number"));
+      return { q: r.question ?? r.q, o, a: ans, rawIndex: raw, sec: r.seconds ?? r.sec, m: r.warmup || r.w ? 0 : r.multiplier ?? r.m, v: r.value ?? r.v,
+        qe: r.question_en ?? r.qe, oe: r.options_en ?? r.oe, img: r.image ?? r.img, ex: r.explain ?? r.ex, exe: r.explain_en ?? r.exe };
     }), defSec);
   }
   let rows = parseCSV(text);
   if (rows.length && /題目|question/i.test(rows[0][0] || "")) rows = rows.slice(1);
-  // 第 10–14 欄（選填）：題目EN, 選項A_EN, 選項B_EN, 選項C_EN, 選項D_EN
+  // 第 10–14 欄（選填）：題目EN, 選項A_EN～選項D_EN；第 15–17 欄：圖片, 解說, 解說EN
   return normalize(rows.map((c) => ({ q: c[0], o: [c[1], c[2], c[3], c[4]], a: c[5], sec: c[6], m: c[7], v: c[8],
-    qe: c[9], oe: [c[10], c[11], c[12], c[13]] })), defSec);
+    qe: c[9], oe: [c[10], c[11], c[12], c[13]], img: c[14], ex: c[15], exe: c[16] })), defSec);
 }
