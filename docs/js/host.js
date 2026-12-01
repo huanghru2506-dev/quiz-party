@@ -106,6 +106,14 @@
 
   // ---------- 建立遊戲 ----------
   try { $("#pw").value = sessionStorage.getItem("qp_pw") || ""; } catch {}
+  // 密碼：去掉前後空白、全形英數字轉半形（中文輸入法打出來的也能用）
+  const cleanPw = (s) => String(s || "").normalize("NFKC").trim();
+  $("#pw").addEventListener("change", () => ($("#pw").value = cleanPw($("#pw").value)));
+  $("#pwEye").addEventListener("click", () => {
+    const f = $("#pw"), show = f.type === "password";
+    f.type = show ? "text" : "password";
+    $("#pwEye").textContent = show ? "🙈 隱藏" : "👁 顯示";
+  });
   const defSec = () => Number($("#defSec").value) || 20;
 
   function setQuestions(res) {
@@ -146,7 +154,7 @@
   });
 
   $("#btnCreate").addEventListener("click", async () => {
-    const pw = $("#pw").value;
+    const pw = cleanPw($("#pw").value);
     if (!pw) { $("#createErr").textContent = "請輸入主持人密碼"; return; }
     const mode = document.querySelector("input[name=mode]:checked").value;
     $("#btnCreate").disabled = true;
@@ -178,7 +186,7 @@
   $("#btnResume").addEventListener("click", () => { game = saved; startHost(); });
 
   // 用 PIN + 密碼接手（換電腦、活動當天）
-  const hostPw = () => $("#pw").value || (() => { try { return sessionStorage.getItem("qp_pw"); } catch { return ""; } })() || prompt("請輸入主持人密碼") || "";
+  const hostPw = () => cleanPw($("#pw").value || (() => { try { return sessionStorage.getItem("qp_pw"); } catch { return ""; } })() || prompt("請輸入主持人密碼") || "");
   async function api(path, body) {
     const r = await fetch(API + path, {
       method: "POST",
@@ -197,7 +205,7 @@
     if (!$("#pw").value) { $("#takeErr").textContent = "請先在上面輸入主持人密碼"; return; }
     try {
       const d = await api(`/api/games/${pin}/resume`);
-      try { sessionStorage.setItem("qp_pw", $("#pw").value); } catch {}
+      try { sessionStorage.setItem("qp_pw", cleanPw($("#pw").value)); } catch {}
       game = { pin: d.pin, hostKey: d.hostKey, mode: d.mode };
       store(HOST_KEY, game);
       startHost();

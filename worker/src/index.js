@@ -117,8 +117,10 @@ export default {
       // 以下 API 都需要主持人密碼
       if (req.method !== "POST") return json({ error: "not found" }, 404, cors);
       if (!env.HOST_PASSWORD) return json({ error: "伺服器尚未設定主持人密碼（HOST_PASSWORD）" }, 500, cors);
+      // 前後空白、全形英數字（中文輸入法）都視為相同
+      const norm = (s) => String(s || "").normalize("NFKC").trim();
       const pw = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
-      if (!safeEqual(pw, env.HOST_PASSWORD)) return json({ error: "主持人密碼錯誤" }, 401, cors);
+      if (!safeEqual(norm(pw), norm(env.HOST_PASSWORD))) return json({ error: "主持人密碼錯誤（請檢查大小寫、Caps Lock，或按 👁 看看輸入的內容）" }, 401, cors);
       let body = {};
       try { body = await req.json(); } catch {}
 

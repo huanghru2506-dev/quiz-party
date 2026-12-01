@@ -33,7 +33,10 @@
         </div>
         <div class="card">
           <label for="pw">主持人密碼</label>
-          <input class="field" id="pw" type="password" autocomplete="current-password" placeholder="部署時設定的密碼">
+          <div style="display:flex;gap:10px">
+            <input class="field" id="pw" type="password" autocomplete="off" placeholder="部署時設定的密碼">
+            <button class="btn small secondary" id="pwEye" type="button" style="white-space:nowrap">👁 顯示</button>
+          </div>
         </div>
         <div class="card">
           <label for="takePin">已經建好遊戲、QR code 也發出去了？在這台電腦接手</label>
