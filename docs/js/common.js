@@ -26,6 +26,16 @@ const TX_FIELDS = [
   { k: "lose", label: "手機上的未得獎訊息", def: "謝謝參加，祝壽星生日快樂！🎂", defEn: "Thanks for playing! Happy birthday to our birthday stars! 🎂", max: 80 },
 ];
 // lang = "en" 時讀英文版；英文空白 → 英文預設（頒獎台只在大螢幕，沒有英文版）
+// 題號：暖身題「暖身 1 / 2」；正式題從 1 開始重新編號
+// q 需要 i（0 起算）、n（總題數）、w（是否暖身）、nw（暖身題數）
+function qLabel(q, lang, withTotal = true) {
+  const nw = q.nw || 0, i = (q.i ?? q.qi) + 1;
+  if (q.w) return lang === "en" ? `Warm-up ${i}${withTotal ? " / " + nw : ""}` : `暖身 ${i}${withTotal ? " / " + nw : ""}`;
+  const k = i - nw, n = q.n - nw;
+  if (lang === "en") return `Question ${k}${withTotal ? " / " + n : ""}`;
+  return `第 ${k}${withTotal ? " / " + n : ""} 題`;
+}
+
 function txt(tx, k, lang) {
   const f = TX_FIELDS.find((x) => x.k === k);
   if (lang === "en" && f && f.defEn) return (tx && tx[k + "En"]) || f.defEn;

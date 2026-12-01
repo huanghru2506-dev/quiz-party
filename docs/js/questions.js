@@ -65,14 +65,17 @@ function normalize(list, defSec) {
     if (!(sec >= 5 && sec <= 120)) return errs.push(`第 ${n} 題：秒數要在 5–120 之間`);
     const mRaw = String(r.m ?? "").trim().replace(/^[x×X＊*]/, "");
     const m = mRaw === "" ? 1 : Number(mRaw);
-    if (![1, 2, 3].includes(m)) return errs.push(`第 ${n} 題：倍數只能是 1、2、3（看到「${r.m}」）`);
+    if (![0, 1, 2, 3].includes(m)) return errs.push(`第 ${n} 題：倍數只能是 0（暖身題）、1、2、3（看到「${r.m}」）`);
+    if (m === 0 && out.some((x) => !x.w)) return errs.push(`第 ${n} 題：暖身題（倍數 0）要放在所有正式題目前面`);
     const v = valueIndex(r.v);
     if (v === -2) return errs.push(`第 ${n} 題：看不懂核心價值「${r.v}」（請填 速度／執行力／當責／持續學習）`);
-    const item = { q, o, a, sec: Math.round(sec), m, v };
+    const item = { q, o, a, sec: Math.round(sec), m: m || 1, v };
+    if (m === 0) item.w = 1;
     if (qe) item.qe = qe;
     if (oe.some((x) => x)) item.oe = oe;
     out.push(item);
   });
+  if (!errs.length && out.length && out.every((x) => x.w)) errs.push("除了暖身題（倍數 0），至少還要有 1 題正式題目");
   return { questions: out, errors: errs };
 }
 
@@ -87,7 +90,7 @@ function parseQuestionFile(name, buf, defSec) {
     return normalize(list.map((r) => {
       const o = r.options || r.o || [];
       const ans = r.answer ?? r.a;
-      return { q: r.question ?? r.q, o, a: ans, rawIndex: typeof ans === "number", sec: r.seconds ?? r.sec, m: r.multiplier ?? r.m, v: r.value ?? r.v,
+      return { q: r.question ?? r.q, o, a: ans, rawIndex: typeof ans === "number", sec: r.seconds ?? r.sec, m: r.warmup || r.w ? 0 : r.multiplier ?? r.m, v: r.value ?? r.v,
         qe: r.question_en ?? r.qe, oe: r.options_en ?? r.oe };
     }), defSec);
   }

@@ -84,9 +84,13 @@ function validateGame(body) {
     if (o.length < 2 || o.length > 4 || o.some((x) => !x)) return { error: `第 ${i + 1} 題選項需 2–4 個且不可空白` };
     if (!Number.isInteger(a) || a < 0 || a >= o.length) return { error: `第 ${i + 1} 題答案不正確` };
     if (sec < 5 || sec > 120) return { error: `第 ${i + 1} 題秒數需在 5–120 之間` };
-    const m = clampMult(r.m);
+    // 暖身題：倍數填 0（或 w: true）→ 不計分；只能放在最前面
+    const warm = r.w === true || r.w === 1 || (r.m !== undefined && r.m !== null && r.m !== "" && Number(r.m) === 0);
+    if (warm && qs.some((x) => !x.w)) return { error: `第 ${i + 1} 題是暖身題（倍數 0），暖身題要放在所有正式題目前面` };
+    const m = warm ? 1 : clampMult(r.m);
     const v = Number.isInteger(r.v) && r.v >= 0 && r.v <= 3 ? r.v : -1; // 核心價值 0–3，-1 = 無
     const item = { q, o, a, sec, m, v };
+    if (warm) item.w = 1;
     // 英文版（選填）：題目 qe、選項 oe（與 o 同長度，空白 = 顯示中文）
     const qe = cleanText(r.qe, 400);
     const oe = Array.isArray(r.oe) ? o.map((_, j) => cleanText(r.oe[j], 150)) : [];
@@ -94,6 +98,7 @@ function validateGame(body) {
     if (oe.some((x) => x)) item.oe = oe;
     qs.push(item);
   }
+  if (qs.every((x) => x.w)) return { error: "除了暖身題，至少還要有 1 題正式題目" };
   const pz = Math.min(200, Math.max(5, Math.round(Number(body.pz) || 30))); // 得獎名次
   return { game: { mode, streak, qs, note: cleanText(body.note, 60), pz, tx: cleanTx(body.tx) } };
 }
@@ -221,7 +226,7 @@ export class Game extends DurableObject {
     await this.ctx.storage.put("meta", M);
     this.toHosts(this.hostSnapshot());
     this.toPlayers({ t: "nx", nx: this.nextInfo() });
-    return { ok: true, n: M.qs.length };
+    return { ok: true, n: M.qs.length, nw: this.warmCount() };
   }
 
   // 重置：清空玩家與分數，回到等待加入（PIN、QR code、題目不變）
@@ -317,7 +322,7 @@ export class Game extends DurableObject {
       t: "st", pin: M.pin, mode: M.mode, n: M.qs.length, ph: M.phase, qi: M.qi,
       players: this.activePlayers().map((p) => ({ id: p.id, n: p.name })),
       nx: this.nextInfo(), note: M.note || "", tx: M.tx || {}, on: this.connectedPlayerCount(),
-      qs: M.phase === "lobby" ? M.qs.length : undefined,
+      qs: M.phase === "lobby" ? M.qs.length : undefined, nw: this.warmCount(),
     };
     if (M.phase === "question") {
       snap.q = this.hostQuestion();
@@ -333,7 +338,11 @@ export class Game extends DurableObject {
   // 下一題的預告（倍數、核心價值）；沒有下一題時為 null
   nextInfo() {
     const M = this.meta, q = M.qs[M.qi + 1];
-    return q ? { i: M.qi + 1, m: q.m || 1, v: q.v ?? -1 } : null;
+    return q ? { i: M.qi + 1, m: q.m || 1, v: q.v ?? -1, w: q.w ? 1 : 0, nw: this.warmCount() } : null;
+  }
+  // 暖身題數量（都在最前面）
+  warmCount() {
+    return this.meta.qs.filter((q) => q.w).length;
   }
   async onHostCmd(m, ws) {
     const M = this.meta;
@@ -373,7 +382,7 @@ export class Game extends DurableObject {
       case "mult": {
         // 主持人在題目開始前調整「下一題」的倍數，並預告給所有人
         const q = M.qs[M.qi + 1];
-        if (!q || (M.phase !== "lobby" && M.phase !== "reveal")) break;
+        if (!q || q.w || (M.phase !== "lobby" && M.phase !== "reveal")) break; // 暖身題不能調倍數
         q.m = clampMult(m.m);
         if (M.lastRv) M.lastRv.nx = this.nextInfo();
         await this.ctx.storage.put("meta", M);
@@ -442,6 +451,7 @@ export class Game extends DurableObject {
     const M = this.meta, q = M.qs[M.qi], now = Date.now();
     return {
       i: M.qi, n: M.qs.length, q: q.q, o: q.o, qe: q.qe, oe: q.oe, sec: q.sec, m: q.m || 1, v: q.v ?? -1,
+      w: q.w ? 1 : 0, nw: this.warmCount(),
       lead: Math.max(0, M.qStart - now), rem: Math.max(0, M.qEnd - now),
     };
   }
@@ -533,6 +543,7 @@ export class Game extends DurableObject {
     return {
       ok: L.ok, pts: L.pts, sc: p.score, rk: p.rk, of: L.of, st: p.streak, a: L.a, my: L.my,
       no: q.o.length, at: q.o[L.a], ate: (q.oe && q.oe[L.a]) || undefined, m: q.m || 1, d: p.prk ? p.prk - p.rk : 0,
+      w: q.w ? 1 : 0,
     };
   }
   playerFinal(p) {
@@ -548,6 +559,12 @@ export class Game extends DurableObject {
     const list = this.activePlayers();
     for (const p of list) {
       let ok = false, pts = 0, my = null;
+      if (q.w) {
+        // 暖身題：只統計選項、顯示對錯，不計分、不算作答數、不影響連續答對
+        if (p.a && p.a.qi === qi) { my = p.a.c; cnt[my]++; ok = my === q.a; }
+        p.last = { qi, ok, pts: 0, my, a: q.a, of: list.length };
+        continue;
+      }
       if (p.a && p.a.qi === qi) {
         my = p.a.c;
         cnt[my]++;
@@ -566,10 +583,14 @@ export class Game extends DurableObject {
       p.score += pts;
       p.last = { qi, ok, pts, my, a: q.a, of: list.length };
     }
-    const ranked = this.ranking();
-    this.assignRanks(ranked);
-    const top = ranked.slice(0, 5).map((p) => ({ n: p.name, s: p.score, d: p.prk ? p.prk - p.rk : 0 }));
-    M.lastRv = { qi, n: M.qs.length, q: q.q, o: q.o, qe: q.qe, oe: q.oe, a: q.a, m: q.m || 1, v: q.v ?? -1, cnt, top, total: list.length, last: qi === M.qs.length - 1, nx: this.nextInfo() };
+    // 暖身題不排名（大家都 0 分），排行榜從第一題正式題開始
+    let top = [];
+    if (!q.w) {
+      const ranked = this.ranking();
+      this.assignRanks(ranked);
+      top = ranked.slice(0, 5).map((p) => ({ n: p.name, s: p.score, d: p.prk ? p.prk - p.rk : 0 }));
+    }
+    M.lastRv = { qi, n: M.qs.length, q: q.q, o: q.o, qe: q.qe, oe: q.oe, a: q.a, m: q.m || 1, v: q.v ?? -1, w: q.w ? 1 : 0, nw: this.warmCount(), cnt, top, total: list.length, last: qi === M.qs.length - 1, nx: this.nextInfo() };
     await this.ctx.storage.put("meta", M);
     await this.savePlayers(list);
     await this.scheduleAlarm();

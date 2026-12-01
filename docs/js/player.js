@@ -27,6 +27,7 @@
       answer: (l, t) => `正確答案：${l}　${t}`, myRankT: "你們這桌的名次", myRank: "你的名次", fRank: (rk) => `第 ${rk} 名`,
       fScore: (s, of, team) => `${s} 分（共 ${of} ${team ? "桌" : "人"}）`, top3: "🏆 恭喜得獎！請看大螢幕",
       badPin: "PIN 是 6 位數字", noName: "請輸入暱稱",
+      warm: "🤸 暖身題・不計分", warmGo: "🚀 暖身結束，正式開始！", warmOver: "🚀 暖身結束，下一題開始計分！", warmRank: "練習一下～正式題目才開始計分與排名",
     },
     en: {
       conn: "Connection lost, reconnecting…", pinPh: "Game PIN", join: "Join!", privacy: "Only a nickname is needed. No personal data is collected.", help: "❓ How to play",
@@ -41,6 +42,7 @@
       answer: (l, t) => `Correct answer: ${l}  ${t}`, myRankT: "Your table's rank", myRank: "Your rank", fRank: (rk) => `#${rk}`,
       fScore: (s, of, team) => `${s} pts (${of} ${team ? "table" : "player"}${of === 1 ? "" : "s"})`, top3: "🏆 You won! Watch the big screen",
       badPin: "The PIN has 6 digits", noName: "Please enter a nickname",
+      warm: "🤸 Practice – no points", warmGo: "🚀 Warm-up over – now it counts!", warmOver: "🚀 Warm-up over – the next question counts!", warmRank: "Just practice – points and ranking start with the real questions",
     },
   };
   const T = (k, ...a) => { const v = L[lang][k]; return typeof v === "function" ? v(...a) : v; };
@@ -138,10 +140,13 @@
   function replay(sel) { const e = $(sel); e.classList.remove("pop"); void e.offsetWidth; e.classList.add("pop"); }
   function nextNote(box, nx) {
     const b = $(box);
-    if (nx && nx.m > 1) {
-      b.textContent = T("next", nx.m);
-      b.classList.remove("hidden");
-    } else b.classList.add("hidden");
+    const first = nx && !nx.w && nx.nw && nx.i === nx.nw; // 暖身後的第一題正式題
+    const parts = [];
+    if (first) parts.push(T("warmOver"));
+    if (nx && !nx.w && nx.m > 1) parts.push(T("next", nx.m));
+    b.textContent = parts.join("\n");
+    b.style.whiteSpace = "pre-line";
+    b.classList.toggle("hidden", !parts.length);
   }
   function renderNote() {
     $("#lobbyNote").textContent = note ? "📅 " + note : "";
@@ -234,10 +239,12 @@
 
   function renderReadyText(q) {
     const v = valueOf(q.v);
-    $("#rdNo").textContent = T("qNo", q.i + 1, q.n);
+    $("#rdNo").textContent = qLabel(q, lang);
     $("#rdValue").textContent = v ? vName(v) : T("ready");
     const mb = $("#rdMult"); mb.innerHTML = "";
-    if (q.m > 1) mb.append(el("span", { class: "mbanner", text: T("multBanner", q.m) }));
+    if (q.w) mb.append(el("span", { class: "mbanner warm", text: T("warm") }));
+    else if (q.nw && q.i === q.nw) mb.append(el("div", { class: "pill", style: "margin-bottom:8px", text: T("warmGo") }));
+    if (!q.w && q.m > 1) mb.append(el("span", { class: "mbanner", text: T("multBanner", q.m) }));
   }
   function showReady(q, t0) {
     const v = valueOf(q.v);
@@ -260,7 +267,7 @@
   }
 
   function renderQuestionText(q) {
-    $("#qNo").textContent = T("qNo", q.i + 1, q.n);
+    $("#qNo").textContent = qLabel(q, lang);
     $("#qText").textContent = qText(q);
     $("#answers").querySelectorAll("button .txt").forEach((s, i) => (s.textContent = oText(q, i)));
   }
@@ -268,7 +275,8 @@
     const v = valueOf(q.v);
     const tag = $("#qTag"); tag.innerHTML = "";
     if (v) tag.append(mascotImg(v, "mini"));
-    if (q.m > 1) tag.append(`⚡×${q.m}`);
+    if (q.w) tag.append("🤸");
+    else if (q.m > 1) tag.append(`⚡×${q.m}`);
     const box = $("#answers");
     box.innerHTML = "";
     box.classList.toggle("two", q.o.length === 2);
@@ -316,13 +324,19 @@
     setScore(r.sc);
     $("#rEmoji").textContent = r.ok ? (r.st >= 3 ? "🔥" : "🎉") : r.my === null ? "⏰" : "😵";
     $("#rTitle").textContent = r.ok ? T("ok") : r.my === null ? T("late") : T("bad");
-    $("#rPts").textContent = "+" + r.pts;
+    $("#rPts").textContent = r.w ? "" : "+" + r.pts;
     const tags = $("#rTags"); tags.innerHTML = "";
-    if (r.ok && r.m > 1) tags.append(el("span", { class: "pill gold", text: T("bonus", r.m) }));
-    if (r.st >= 2) tags.append(el("span", { class: "pill", text: T("streak", r.st) }));
-    tags.append(el("span", { class: "pill", text: T("total", r.sc) }));
-    const chg = r.d > 0 ? T("up", r.d) : r.d < 0 ? T("down", -r.d) : "";
-    $("#rRank").textContent = T("rank", r.rk, r.of, mode === "team") + chg;
+    if (r.w) {
+      // 暖身題：只顯示對錯，不顯示分數與名次
+      tags.append(el("span", { class: "pill warm", text: T("warm") }));
+      $("#rRank").textContent = T("warmRank");
+    } else {
+      if (r.ok && r.m > 1) tags.append(el("span", { class: "pill gold", text: T("bonus", r.m) }));
+      if (r.st >= 2) tags.append(el("span", { class: "pill", text: T("streak", r.st) }));
+      tags.append(el("span", { class: "pill", text: T("total", r.sc) }));
+      const chg = r.d > 0 ? T("up", r.d) : r.d < 0 ? T("down", -r.d) : "";
+      $("#rRank").textContent = T("rank", r.rk, r.of, mode === "team") + chg;
+    }
     if (!quiet || !view.line || view.line.lang !== lang) {
       // 同一題切換語言時，換成同一句話的另一種語言
       const set = LINES[lang][r.ok ? "ok" : "bad"];

@@ -124,6 +124,7 @@
     if (res.questions.length) {
       const t = el("table", {}, el("tr", {}, ...["#", "核心價值", "題目", "選項", "秒", "倍數"].map((h) => el("th", { text: h }))));
       let noEn = 0;
+      const nw = res.questions.filter((q) => q.w).length;
       res.questions.forEach((q, i) => {
         const opts = el("td");
         q.o.forEach((o, j) => {
@@ -132,11 +133,12 @@
         });
         if (!q.qe) noEn++;
         const v = valueOf(q.v);
-        t.append(el("tr", {}, el("td", { text: i + 1 }), el("td", {}, v ? mascotImg(v, "mini") : null, v ? " " + v.name : "—"),
+        t.append(el("tr", {}, el("td", { text: q.w ? "暖" + (i + 1) : i + 1 - nw }), el("td", {}, v ? mascotImg(v, "mini") : null, v ? " " + v.name : "—"),
           el("td", {}, q.q, q.qe ? el("div", { class: "muted", style: "font-size:.85em", text: "EN: " + q.qe }) : el("div", { class: "err", style: "font-size:.85em", text: "（沒有英文，英文手機會顯示中文）" })), opts,
-          el("td", { text: q.sec }), el("td", { class: q.m > 1 ? "x2" : "", text: "×" + q.m })));
+          el("td", { text: q.sec }), el("td", { class: q.m > 1 ? "x2" : "", text: q.w ? "暖身・不計分" : "×" + q.m })));
       });
-      box.append(el("div", { class: "muted", style: "font-weight:800;margin-bottom:6px", text: noEn ? `⚠ 有 ${noEn} 題沒有英文翻譯` : "✔ 每一題都有英文翻譯" }), t);
+      const head = (nw ? `🤸 暖身題 ${nw} 題（不計分）＋ 正式題 ${res.questions.length - nw} 題　` : "") + (noEn ? `⚠ 有 ${noEn} 題沒有英文翻譯` : "✔ 每一題都有英文翻譯");
+      box.append(el("div", { class: "muted", style: "font-weight:800;margin-bottom:6px", text: head }), t);
     }
     box.classList.toggle("hidden", !res.questions.length);
     $("#btnCreate").disabled = !questions;
@@ -241,7 +243,7 @@
         applyTx();
         setOnline(m.on);
         $("#btnEnd").classList.toggle("hidden", m.ph === "end" || m.ph === "lobby");
-        if (m.qs) $("#prepMsg").textContent = `目前題目：${m.qs} 題`;
+        if (m.qs) $("#prepMsg").textContent = `目前題目：${countText(m.qs, m.nw)}`;
         players.clear();
         m.players.forEach((p) => players.set(p.id, p.n));
         nx = m.nx;
@@ -358,7 +360,7 @@
     if (!confirm(`要把題目換成「${f.name}」（${res.questions.length} 題）嗎？PIN 和 QR code 不變。`)) return;
     try {
       const d = await api(`/api/games/${game.pin}/questions`, { questions: res.questions });
-      $("#prepMsg").textContent = `✔ 題目已更新：${d.n} 題`;
+      $("#prepMsg").textContent = `✔ 題目已更新：${countText(d.n, d.nw)}`;
       toast("題目已更新");
     } catch (err) { $("#prepMsg").textContent = "⚠ " + err.message; }
   });
@@ -368,6 +370,7 @@
   $("#btnReset").addEventListener("click", doReset);
   $("#btnReset2").addEventListener("click", doReset);
 
+  const countText = (n, nw) => (nw ? `暖身 ${nw} 題 ＋ 正式 ${n - nw} 題` : `${n} 題`);
   function renderLobbyInfo() {
     const url = playerUrl();
     $("#pinBig").textContent = game.pin;
@@ -418,7 +421,13 @@
       box.classList.toggle("hidden", !nx);
       if (!nx) return;
       const v = valueOf(nx.v);
-      box.append(el("span", { class: "lab", text: `下一題（第 ${nx.i + 1} 題）` }));
+      box.append(el("span", { class: "lab", text: `下一題（${qLabel(nx, "zh", false)}）` }));
+      if (nx.w) {
+        // 暖身題：不計分，不能調倍數
+        box.append(el("div", { class: "preview" }, el("span", { class: "mbanner warm", style: "font-size:1.3rem;padding:8px 22px", text: "🤸 暖身題・不計分" })));
+        return;
+      }
+      if (nx.nw && nx.i === nx.nw) box.append(el("span", { class: "mbanner", style: "font-size:1.1rem;padding:6px 16px", text: "🚀 暖身結束，正式開始！" }));
       if (v) box.append(el("span", { class: "vchip", style: `background:${v.color}` }, el("span", { class: "ico" }, mascotImg(v)), v.name));
       [1, 2, 3].forEach((k) => box.append(el("button", { class: "mb" + (nx.m === k ? " on" : ""), text: "×" + k, onclick: () => !rolling && conn.send({ t: "mult", m: k }) })));
       box.append(el("button", { class: "mb dice", text: "🎲 隨機", onclick: () => rollMult(box) }));
@@ -455,7 +464,8 @@
     const span = el("span", { style: "display:inline-flex;gap:10px;align-items:center" });
     const v = valueOf(q.v);
     if (v) span.append(el("span", { class: "vchip", style: `background:${v.color}` }, el("span", { class: "ico" }, mascotImg(v)), v.name, enSub(v.en, "en-in")));
-    if (q.m > 1) span.append(el("span", { class: "mchip", text: `⚡ ×${q.m} 分數` }));
+    if (q.w) span.append(el("span", { class: "mchip warm" }, "🤸 暖身・不計分", enSub("Practice", "en-in")));
+    else if (q.m > 1) span.append(el("span", { class: "mchip", text: `⚡ ×${q.m} 分數` }));
     return span;
   }
   function renderOpts(box, q, correct) {
@@ -473,7 +483,7 @@
   function showQuestion(q, ac) {
     clearInterval(qTimer); clearInterval(readyTimer);
     bgForValue(q.v);
-    $("#qNo").textContent = `第 ${q.i + 1} / ${q.n} 題`;
+    $("#qNo").textContent = qLabel(q, "zh");
     const tags = $("#qTags"); tags.innerHTML = ""; tags.append(tagsFor(q));
     const qt = $("#qTitle"); qt.textContent = q.q; if (q.qe) qt.append(enSub(q.qe));
     $("#aCount").textContent = ac || 0;
@@ -491,14 +501,16 @@
 
   function showReady(q, t0) {
     const v = valueOf(q.v);
-    $("#rdNo").textContent = `第 ${q.i + 1} 題`;
+    $("#rdNo").textContent = qLabel(q, "zh", false);
     const vb = $("#rdValue"); vb.innerHTML = "";
     if (v) {
       const pic = el("div", { class: "pic" }); pic.style.backgroundImage = `url("${v.mascot}")`;
       vb.append(pic, el("span", {}, v.name, enSub(v.en, "en-in")));
     }
     const mb = $("#rdMult"); mb.innerHTML = "";
-    if (q.m > 1) mb.append(el("span", { class: "mbanner", text: `⚡ ×${q.m} ${q.m === 2 ? "雙倍" : "三倍"}分數 ⚡` }));
+    if (q.w) mb.append(el("span", { class: "mbanner warm" }, "🤸 暖身題・不計分", enSub("Practice – no points", "en-in")));
+    else if (q.nw && q.i === q.nw) mb.append(el("div", { class: "mbanner", style: "margin-bottom:10px" }, "🚀 暖身結束，正式開始！", enSub("Warm-up over – now it counts!", "en-in")));
+    if (!q.w && q.m > 1) mb.append(el("span", { class: "mbanner", text: `⚡ ×${q.m} ${q.m === 2 ? "雙倍" : "三倍"}分數 ⚡` }));
     $("#ready").classList.remove("hidden");
     ["#rdNo", "#rdValue", "#rdMult"].forEach((s) => { const e = $(s); e.classList.remove("pop"); void e.offsetWidth; e.classList.add("pop"); });
     Sound.stopLoop();
@@ -555,7 +567,7 @@
     $("#ready").classList.add("hidden");
     bgForValue(rv.v);
     nx = rv.nx;
-    $("#rNo").textContent = `第 ${rv.qi + 1} / ${rv.n} 題・答案揭曉`;
+    $("#rNo").textContent = `${qLabel(rv, "zh")}・答案揭曉`;
     const tags = $("#rTags"); tags.innerHTML = ""; tags.append(tagsFor(rv));
     const rt = $("#rTitle"); rt.textContent = rv.q; if (rv.qe) rt.append(enSub(rv.qe));
     $("#btnNext").textContent = rv.last ? "看最終結果 🏆" : "下一題 ▶";
@@ -570,6 +582,7 @@
       requestAnimationFrame(() => requestAnimationFrame(() => { fill.style.height = (c / max) * 80 + "%"; }));
     });
     renderBoard($("#top5"), rv.top, 0);
+    if (rv.w) { const ol = $("#top5"); ol.innerHTML = ""; ol.append(el("li", {}, el("span", { class: "nm muted", text: "🤸 暖身題不計分，排行榜從正式題開始" }))); }
     renderMult();
     go("sReveal");
     Sound.play("reveal");
