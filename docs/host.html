@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>慶生搶答・主持人</title>
-<link rel="stylesheet" href="css/style.css?v=20261201b">
+<link rel="stylesheet" href="css/style.css?v=20261202">
 </head>
 <body>
 <div class="bg" id="bg"><div></div><div></div></div>
@@ -91,6 +91,7 @@
             <div>
               <label for="pick">從題庫隨機抽幾題（空白 = 全部）</label>
               <input class="field" id="pick" type="number" min="1" max="100" placeholder="全部">
+              <div class="muted" id="pickWarn" style="font-size:.85rem;font-weight:700;margin-top:4px"></div>
             </div>
           </div>
         </div>
@@ -106,7 +107,7 @@
             <a href="samples/template.csv" download="題目範本.csv" style="color:var(--navy);font-weight:700">下載 CSV 範本</a>
             <button class="btn small" id="btnPreview" type="button" disabled>📖 題目預告（列印／存 PDF）</button>
           </div>
-          <p class="muted" style="font-size:.9rem;margin:8px 0">CSV 欄位：題目, 選項A, 選項B, 選項C, 選項D, 答案（單選 A–D；複選寫 AC、ABD）, 秒數, 倍數（1/2/3；0 = 暖身題、不計分，放最前面）, 核心價值（速度／執行力／當責／持續學習）, 題目EN, 選項A_EN～選項D_EN（空白就顯示中文）, 圖片（海豚、海豚剪影、海豚局部、選項圖）, 解說, 解說EN。是非題只填選項A、B。正式遊戲的選項順序會自動打亂（是非題除外），和題目預告不同。題目只會上傳到後端，不會放進 GitHub。</p>
+          <p class="muted" style="font-size:.9rem;margin:8px 0">CSV 欄位：題目, 選項A, 選項B, 選項C, 選項D, 答案（單選 A–D；複選寫 AC、ABD）, 秒數, 倍數（1/2/3；0 = 暖身題、不計分，放最前面）, 核心價值（速度／執行力／當責／持續學習）, 題目EN, 選項A_EN～選項D_EN（空白就顯示中文）, 圖片（海豚、海豚剪影、海豚局部、選項圖）, 解說, 解說EN, 必出（填 Y = 隨機抽題時一定會出）。是非題只填選項A、B。正式遊戲的選項順序會自動打亂（是非題除外），和題目預告不同。題目只會上傳到後端，不會放進 GitHub。</p>
           <div class="err" id="qErr"></div>
           <div class="qlist hidden" id="qList"></div>
         </div>
@@ -273,11 +274,11 @@
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
-<script src="js/config.js?v=20261201b"></script>
-<script src="js/common.js?v=20261201b"></script>
-<script src="js/sound.js?v=20261201b"></script>
-<script src="js/fx.js?v=20261201b"></script>
-<script src="js/questions.js?v=20261201b"></script>
-<script src="js/host.js?v=20261201b"></script>
+<script src="js/config.js?v=20261202"></script>
+<script src="js/common.js?v=20261202"></script>
+<script src="js/sound.js?v=20261202"></script>
+<script src="js/fx.js?v=20261202"></script>
+<script src="js/questions.js?v=20261202"></script>
+<script src="js/host.js?v=20261202"></script>
 </body>
 </html>

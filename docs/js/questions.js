@@ -114,6 +114,9 @@ function normalize(list, defSec) {
     const ex = String(r.ex ?? "").trim(), exe = String(r.exe ?? "").trim();
     if (ex) item.ex = ex;
     if (exe) item.exe = exe;
+    // 必出：Y／是／1／V／✔ → 隨機抽題時一定入選
+    const req = r.req === true || /^(y|yes|是|1|v|✔|✓|o|必出|true)$/i.test(String(r.req ?? "").trim());
+    if (req && !item.w) item.req = true;
     out.push(item);
   });
   if (!errs.length && out.length && out.every((x) => x.w)) errs.push("除了暖身題（倍數 0），至少還要有 1 題正式題目");
@@ -133,12 +136,12 @@ function parseQuestionFile(name, buf, defSec) {
       const ans = r.answer ?? r.a;
       const raw = typeof ans === "number" || (Array.isArray(ans) && ans.every((x) => typeof x === "number"));
       return { q: r.question ?? r.q, o, a: ans, rawIndex: raw, sec: r.seconds ?? r.sec, m: r.warmup || r.w ? 0 : r.multiplier ?? r.m, v: r.value ?? r.v,
-        qe: r.question_en ?? r.qe, oe: r.options_en ?? r.oe, img: r.image ?? r.img, ex: r.explain ?? r.ex, exe: r.explain_en ?? r.exe };
+        qe: r.question_en ?? r.qe, oe: r.options_en ?? r.oe, img: r.image ?? r.img, ex: r.explain ?? r.ex, exe: r.explain_en ?? r.exe, req: r.required ?? r.req };
     }), defSec);
   }
   let rows = parseCSV(text);
   if (rows.length && /題目|question/i.test(rows[0][0] || "")) rows = rows.slice(1);
-  // 第 10–14 欄（選填）：題目EN, 選項A_EN～選項D_EN；第 15–17 欄：圖片, 解說, 解說EN
+  // 第 10–14 欄（選填）：題目EN, 選項A_EN～選項D_EN；第 15–18 欄：圖片, 解說, 解說EN, 必出
   return normalize(rows.map((c) => ({ q: c[0], o: [c[1], c[2], c[3], c[4]], a: c[5], sec: c[6], m: c[7], v: c[8],
-    qe: c[9], oe: [c[10], c[11], c[12], c[13]], img: c[14], ex: c[15], exe: c[16] })), defSec);
+    qe: c[9], oe: [c[10], c[11], c[12], c[13]], img: c[14], ex: c[15], exe: c[16], req: c[17] })), defSec);
 }

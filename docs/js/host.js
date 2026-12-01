@@ -150,7 +150,7 @@
         });
         if (!q.qe) noEn++;
         const v = valueOf(q.v);
-        const kind = [Array.isArray(q.a) ? "☑ 複選" : "", q.oi ? "🖼 選項圖" : q.im ? `🖼 ${valueOf(q.im.v).animal}${IMG_LABEL[q.im.s]}` : ""].filter(Boolean).join("　");
+        const kind = [q.req ? "📌 必出" : "", Array.isArray(q.a) ? "☑ 複選" : "", q.oi ? "🖼 選項圖" : q.im ? `🖼 ${valueOf(q.im.v).animal}${IMG_LABEL[q.im.s]}` : ""].filter(Boolean).join("　");
         t.append(el("tr", {}, el("td", { text: q.w ? "暖" + (i + 1) : i + 1 - nw }), el("td", {}, v ? mascotImg(v, "mini") : null, v ? " " + v.name : "—"),
           el("td", {}, kind ? el("div", { style: "font-weight:800;color:var(--navy)", text: kind }) : null, q.q,
             q.qe ? el("div", { class: "muted", style: "font-size:.85em", text: "EN: " + q.qe }) : el("div", { class: "err", style: "font-size:.85em", text: "（沒有英文，英文手機會顯示中文）" }),
@@ -177,7 +177,9 @@
     $("#btnCreate").disabled = !questions;
     if (!questions) { $("#btnCreate").textContent = "建立遊戲"; return; }
     const nw = questions.filter((q) => q.w).length, real = questions.length - nw, k = pickCount();
-    $("#btnCreate").textContent = `建立遊戲（${nw ? `暖身 ${nw} ＋ ` : ""}${k ? `從 ${real} 題隨機抽 ${k} 題` : `${real} 題`}）`;
+    const must = questions.filter((q) => q.req).length;
+    $("#btnCreate").textContent = `建立遊戲（${nw ? `暖身 ${nw} ＋ ` : ""}${k ? `從 ${real} 題抽 ${Math.max(k, must)} 題${must ? `，含必出 ${must} 題` : ""}` : `${real} 題`}）`;
+    $("#pickWarn").textContent = k && must > k ? `⚠ 必出的題目有 ${must} 題，比抽題數 ${k} 多，會出全部 ${must} 題必出題` : k && must ? `📌 必出 ${must} 題一定會出，其餘 ${k - must} 題從另外 ${real - must} 題隨機抽` : "";
   }
   $("#pick").addEventListener("input", renderCreateBtn);
 

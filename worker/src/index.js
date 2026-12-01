@@ -99,12 +99,14 @@ function shuffleOptions(q) {
   out.a = isMulti(q) ? na : na[0];
   return out;
 }
-// 從題庫產生這場的題目：暖身題全部保留；正式題隨機抽 pick 題（照原本順序）；選項隨機
+// 從題庫產生這場的題目：暖身題全部保留；正式題隨機抽 pick 題（「必出」的題目一定入選，其餘隨機補滿；照原本順序）；選項隨機
 function buildQuestions(pool, pick) {
   const warm = pool.filter((q) => q.w), real = pool.filter((q) => !q.w);
   let chosen = real;
   if (pick > 0 && pick < real.length) {
-    const keep = new Set(shuffled([...real.keys()]).slice(0, pick));
+    const must = [...real.keys()].filter((i) => real[i].req);
+    const rest = shuffled([...real.keys()].filter((i) => !real[i].req)).slice(0, Math.max(0, pick - must.length));
+    const keep = new Set([...must, ...rest]);
     chosen = real.filter((_, i) => keep.has(i));
   }
   return [...warm, ...chosen].map(shuffleOptions);
@@ -139,6 +141,7 @@ function validateGame(body) {
     const v = Number.isInteger(r.v) && r.v >= 0 && r.v <= 3 ? r.v : -1; // 核心價值 0–3，-1 = 無
     const item = { q, o, a, sec, m, v };
     if (warm) item.w = 1;
+    if (!warm && (r.req === true || r.req === 1)) item.req = 1; // 必出：隨機抽題時一定入選
     // 英文版（選填）：題目 qe、選項 oe（與 o 同長度，空白 = 顯示中文）
     const qe = cleanText(r.qe, 400);
     const oe = Array.isArray(r.oe) ? o.map((_, j) => cleanText(r.oe[j], 150)) : [];
