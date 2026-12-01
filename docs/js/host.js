@@ -284,7 +284,7 @@
         $("#btnEnd").classList.toggle("hidden", m.ph === "end" || m.ph === "lobby");
         game.set = m.set || {};
         lucky = m.lucky;
-        if (m.qs) $("#prepMsg").textContent = `目前題目：${countText(m.qs, m.nw)}｜速度影響 ${game.set.sw}%｜得獎前 ${game.set.pz} 名｜參加獎 ${game.set.ld} 位`;
+        if (m.qs) $("#prepMsg").textContent = `目前題目：${countText(m.qs, m.nw)}｜速度影響 ${game.set.sw}%｜得獎前 ${game.set.pz} 名｜加碼獎 ${game.set.ld} 位`;
         players.clear();
         m.players.forEach((p) => players.set(p.id, p.n));
         nx = m.nx;
@@ -724,18 +724,17 @@
     Confetti.burst({ count: 90, y: 0.2 });
   }
 
-  // ---------- 參加獎（只抽一次，結果保存在後端） ----------
-  function luckyCount() { return (lastFin && lastFin.ld) ?? (game.set && game.set.ld) ?? 0; }
+  // ---------- 加碼獎（看最終結果時後端已自動抽好，這裡只是在大螢幕公布） ----------
+  function luckyCount() { return (lastFin && lastFin.ld) ?? 0; }
   function renderLuckyBtns() {
     const n = luckyCount();
     ["#btnLucky", "#btnLucky2"].forEach((s) => {
       $(s).classList.toggle("hidden", !n);
-      $(s).textContent = lucky ? "🍀 參加獎名單" : `🍀 抽參加獎（${n} 位）`;
+      $(s).textContent = lucky ? "🍀 加碼獎名單" : `🍀 公布加碼獎（${n} 位）`;
     });
   }
   function askLucky() {
     if (lucky) { showLucky(false); return; }
-    if (!confirm(`要從沒進前 ${lastFin ? lastFin.pz : ""} 名、每一題都有作答的同仁中，抽出 ${luckyCount()} 位參加獎嗎？\n（只會抽一次，結果會保留）`)) return;
     if (!conn.send({ t: "draw" })) toast("連線中斷，請稍候再試");
   }
   let luckyTimers = [];
@@ -744,9 +743,11 @@
     finTimers.forEach(clearTimeout); finTimers = [];
     renderLuckyBtns();
     const list = lucky || [];
-    $("#lkTitle").textContent = `🍀 參加獎（${list.length} 位）`;
-    $("#lkNote").textContent = !list.length ? "沒有符合資格的同仁（需要每一題都有作答、且沒進得獎名次）" :
-      pool != null ? `從 ${pool} 位「每一題都有作答、沒進前 ${lastFin ? lastFin.pz : ""} 名」的同仁中隨機抽出` : "";
+    const npa = lastFin && lastFin.npa;
+    $("#lkTitle").textContent = `🍀 加碼獎（${list.length} 位）`;
+    $("#lkNote").textContent = (!list.length ? "沒有符合資格的同仁（需要每一題都有作答、且沒進得獎名次）" :
+      pool != null ? `從 ${pool} 位「每一題都有作答、沒進前 ${lastFin ? lastFin.pz : ""} 名」的同仁中隨機抽出` : "") +
+      (npa ? `　｜　其餘 ${npa} 位有作答的同仁，都獲得 🎁 參加獎！` : "");
     const box = $("#lkList");
     box.innerHTML = "";
     const cards = list.map(() => { const c = el("div", { class: "lk rolling", text: "？" }); box.append(c); return c; });
@@ -765,21 +766,76 @@
     luckyTimers.push(setTimeout(() => { Sound.play("fanfare"); Confetti.rain(3); }, t));
   }
 
-  // ---------- 下載完整排名（CSV，Excel 可直接開） ----------
+  // ---------- 下載完整排名（Excel .xlsx，分頁：全部排名／得獎名次／加碼獎／參加獎） ----------
   function requestExport() {
     if (!conn || !conn.send({ t: "export" })) toast("連線中斷，請稍候再試");
   }
+  const PRIZE = { win: "🏆 得獎名次", bonus: "🍀 加碼獎", part: "🎁 參加獎" };
   function downloadCsv(pin, rows) {
-    const esc = (v) => { const s = String(v ?? ""); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-    const head = ["名次", "暱稱（工號＋名稱）", "總分", "答對題數", "作答題數", "答對題平均作答秒數", "參加獎"];
-    const csv = "﻿" + [head, ...rows].map((r) => r.map(esc).join(",")).join("\r\n");
+    const head = ["名次", "暱稱（工號＋名稱）", "總分", "答對題數", "作答題數", "答對題平均作答秒數", "獎項"];
+    const all = rows.map((r) => [...r.slice(0, 6), PRIZE[r[6]] || ""]);
+    const only = (k) => rows.filter((r) => r[6] === k).map((r) => r.slice(0, 6));
+    const head6 = head.slice(0, 6);
+    const blob = makeXlsx([
+      { name: "全部排名", rows: [head, ...all] },
+      { name: "得獎名次", rows: [head6, ...only("win")] },
+      { name: "加碼獎", rows: [head6, ...only("bonus")] },
+      { name: "參加獎", rows: [head6, ...only("part")] },
+    ]);
     const d = new Date(), pad = (n) => String(n).padStart(2, "0");
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-    a.download = `慶生搶答_完整排名_PIN${pin}_${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}.csv`;
+    a.href = URL.createObjectURL(blob);
+    a.download = `慶生搶答_完整排名_PIN${pin}_${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}.xlsx`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
     toast(`已下載完整排名（${rows.length} 人）`);
+  }
+  // 自己產生 .xlsx（不壓縮的 zip + 最少量的 XML），不需要外部套件
+  function makeXlsx(sheets) {
+    const xe = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+    const col = (i) => String.fromCharCode(65 + i);
+    const sheetXml = (rows) => {
+      const widths = [8, 26, 10, 10, 10, 18, 14];
+      const body = rows.map((r, ri) => `<row r="${ri + 1}">` + r.map((v, ci) => {
+        const ref = col(ci) + (ri + 1), st = ri === 0 ? ' s="1"' : "";
+        if (typeof v === "number" && isFinite(v)) return `<c r="${ref}"${st}><v>${v}</v></c>`;
+        if (v === "" || v == null) return "";
+        return `<c r="${ref}" t="inlineStr"${st}><is><t>${xe(v)}</t></is></c>`;
+      }).join("") + "</row>").join("");
+      return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">` +
+        `<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>` +
+        `<cols>${widths.slice(0, rows[0].length).map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join("")}</cols>` +
+        `<sheetData>${body}</sheetData></worksheet>`;
+    };
+    const files = [
+      ["[Content_Types].xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${sheets.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("")}</Types>`],
+      ["_rels/.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
+      ["xl/workbook.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${sheets.map((s, i) => `<sheet name="${xe(s.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("")}</sheets></workbook>`],
+      ["xl/_rels/workbook.xml.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheets.map((_, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join("")}<Relationship Id="rId${sheets.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`],
+      ["xl/styles.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Microsoft JhengHei"/></font><font><b/><sz val="11"/><name val="Microsoft JhengHei"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs></styleSheet>`],
+      ...sheets.map((s, i) => [`xl/worksheets/sheet${i + 1}.xml`, sheetXml(s.rows)]),
+    ];
+    return zipStore(files.map(([n, t]) => [n, new TextEncoder().encode(t)]));
+  }
+  function zipStore(files) {
+    const crcT = zipStore.t || (zipStore.t = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; }));
+    const crc = (b) => { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = crcT[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+    const parts = [], cen = [];
+    let off = 0;
+    for (const [name, data] of files) {
+      const nb = new TextEncoder().encode(name), c = crc(data);
+      const h = new DataView(new ArrayBuffer(30));
+      [[0, 0x04034b50, 4], [4, 20, 2], [8, 0, 2], [12, 0x21, 2], [14, c, 4], [18, data.length, 4], [22, data.length, 4], [26, nb.length, 2]].forEach(([o, v, s]) => s === 4 ? h.setUint32(o, v, true) : h.setUint16(o, v, true));
+      const ch = new DataView(new ArrayBuffer(46));
+      [[0, 0x02014b50, 4], [4, 20, 2], [6, 20, 2], [14, 0x21, 2], [16, c, 4], [20, data.length, 4], [24, data.length, 4], [28, nb.length, 2], [42, off, 4]].forEach(([o, v, s]) => s === 4 ? ch.setUint32(o, v, true) : ch.setUint16(o, v, true));
+      parts.push(h, nb, data);
+      cen.push(ch, nb);
+      off += 30 + nb.length + data.length;
+    }
+    const cenSize = cen.reduce((s, x) => s + x.byteLength, 0);
+    const end = new DataView(new ArrayBuffer(22));
+    [[0, 0x06054b50, 4], [8, files.length, 2], [10, files.length, 2], [12, cenSize, 4], [16, off, 4]].forEach(([o, v, s]) => s === 4 ? end.setUint32(o, v, true) : end.setUint16(o, v, true));
+    return new Blob([...parts, ...cen, end], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
   }
 
   // ---------- 題目預告（含答案與解說，中英對照；選項是原檔順序，正式遊戲會打亂） ----------

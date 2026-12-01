@@ -28,7 +28,8 @@
       fScore: (s, of, team) => `${s} 分（共 ${of} ${team ? "桌" : "人"}）`, top3: "🏆 恭喜得獎！請看大螢幕",
       badPin: "PIN 是 6 位數字", noName: "請輸入暱稱",
       multi: "☑ 複選題：選出所有正確答案", submit: "送出答案", pickOne: "請至少選一個", picture: "🖼 圖片題", ex: "💡 ",
-      lucky: "🎉 你抽中參加獎！請保留此畫面，依主持人說明領獎",
+      lucky: "🎉 你抽中加碼獎！請保留此畫面，依主持人說明領獎",
+      part: "🎁 你獲得參加獎！謝謝參與，祝壽星生日快樂 🎂",
       warm: "🤸 暖身題・不計分", warmGo: "🚀 暖身結束，正式開始！", warmOver: "🚀 暖身結束，下一題開始計分！", warmRank: "練習一下～正式題目才開始計分與排名",
     },
     en: {
@@ -45,7 +46,8 @@
       fScore: (s, of, team) => `${s} pts (${of} ${team ? "table" : "player"}${of === 1 ? "" : "s"})`, top3: "🏆 You won! Watch the big screen",
       badPin: "The PIN has 6 digits", noName: "Please enter a nickname",
       multi: "☑ Select ALL correct answers", submit: "Submit", pickOne: "Pick at least one", picture: "🖼 Picture question", ex: "💡 ",
-      lucky: "🎉 You won a lucky-draw prize! Keep this screen and follow the host's instructions to claim it",
+      lucky: "🎉 You won a bonus prize! Keep this screen and follow the host's instructions to claim it",
+      part: "🎁 You get a participation prize! Thanks for playing. Happy birthday to our birthday stars 🎂",
       warm: "🤸 Practice – no points", warmGo: "🚀 Warm-up over – now it counts!", warmOver: "🚀 Warm-up over – the next question counts!", warmRank: "Just practice – points and ranking start with the real questions",
     },
   };
@@ -205,7 +207,7 @@
         break;
       case "fin": showFinal(m.fin); break;
       case "lucky":
-        if (view.f) { view.f.lk = 1; showFinal(view.f); buzz([80, 50, 80, 50, 200]); Sound.play("correct"); }
+        if (view.f) { view.f.lk = 1; view.f.pr = "bonus"; showFinal(view.f); buzz([80, 50, 80, 50, 200]); Sound.play("correct"); }
         break;
       case "tx":
         note = m.note || "";
@@ -401,7 +403,7 @@
     $("#fRank").textContent = (f.rk === 1 ? "🥇 " : f.rk === 2 ? "🥈 " : f.rk === 3 ? "🥉 " : "") + T("fRank", f.rk);
     $("#fScore").textContent = T("fScore", f.sc, f.of, team);
     const win = f.rk <= (f.pz || 30);
-    $("#fMsg").textContent = f.rk <= 3 ? T("top3") : win ? txt(tx, "win", lang).replace(/\{N\}/g, f.pz || 30) : f.lk ? T("lucky") : txt(tx, "lose", lang);
+    $("#fMsg").textContent = f.rk <= 3 ? T("top3") : win ? txt(tx, "win", lang).replace(/\{N\}/g, f.pz || 30) : f.lk ? T("lucky") : f.pr === "part" ? T("part") : txt(tx, "lose", lang);
     $("#fMsg").classList.toggle("pill", !!f.lk && !win);
     $("#fMsg").classList.toggle("gold", !!f.lk && !win);
     setScore(f.sc);

@@ -312,7 +312,7 @@ export class Game extends DurableObject {
     this.players.clear();
     this.byTok.clear();
     this.ansCount = null;
-    Object.assign(M, { phase: "lobby", qi: -1, qStart: 0, qEnd: 0, lastRv: null, fin: null, lucky: null, cleanupAt: Date.now() + CLEANUP_AFTER_CREATE_MS });
+    Object.assign(M, { phase: "lobby", qi: -1, qStart: 0, qEnd: 0, lastRv: null, fin: null, lucky: null, luckyShown: undefined, cleanupAt: Date.now() + CLEANUP_AFTER_CREATE_MS });
     await this.ctx.storage.put("meta", M);
     await this.scheduleAlarm();
     this.toHosts(this.hostSnapshot());
@@ -396,7 +396,7 @@ export class Game extends DurableObject {
       nx: this.nextInfo(), note: M.note || "", tx: M.tx || {}, on: this.connectedPlayerCount(),
       qs: M.phase === "lobby" ? M.qs.length : undefined, nw: this.warmCount(),
       set: { pz: M.pz || 30, ld: M.ld ?? 0, sw: M.sw ?? 50, pick: M.pick || 0, streak: M.streak },
-      lucky: M.lucky ? M.lucky.map((x) => x.n) : null,
+      lucky: M.lucky && M.luckyShown !== false ? M.lucky.map((x) => x.n) : null,
     };
     if (M.phase === "question") {
       snap.q = this.hostQuestion();
@@ -456,7 +456,7 @@ export class Game extends DurableObject {
         break;
       }
       case "draw":
-        if (M.phase === "end") await this.drawLucky();
+        if (M.phase === "end") await this.showLucky();
         break;
       case "tx": {
         // 修改畫面文字與活動說明（任何階段都可以）
@@ -625,22 +625,40 @@ export class Game extends DurableObject {
   exportRows() {
     const ranked = this.ranking();
     if (this.meta.phase === "lobby") this.assignRanks(ranked);
-    const lucky = new Set((this.meta.lucky || []).map((x) => x.id));
-    return ranked.map((p, i) => [i + 1, p.name, p.score, p.nc || 0, p.na || 0, p.nc ? Math.round((p.tms || 0) / p.nc / 100) / 10 : "", lucky.has(p.id) ? "🎁 參加獎" : ""]);
+    return ranked.map((p, i) => [i + 1, p.name, p.score, p.nc || 0, p.na || 0, p.nc ? Math.round((p.tms || 0) / p.nc / 100) / 10 : "", this.prizeOf(p, i + 1)]);
+  }
+  // 獎項：win 得獎名次／bonus 加碼獎／part 參加獎（不在前 N 名、至少答一題正式題）／"" 沒有
+  // 加碼獎在「看最終結果」時就抽好，但要等主持人在大螢幕公布後，同仁手機才會知道
+  prizeOf(p, rk, forPlayer = false) {
+    const M = this.meta;
+    if (M.phase !== "end") return "";
+    if (rk <= (M.pz || 30)) return "win";
+    const bonus = (M.lucky || []).some((x) => x.id === p.id);
+    if (bonus && (!forPlayer || M.luckyShown !== false)) return "bonus";
+    return (p.na || 0) >= 1 ? "part" : "";
   }
   // 已經出過的正式題數（主持人提早結束時，以實際出過的題數為準）
   playedRealCount() {
     const M = this.meta;
     return M.qs.slice(0, M.qi + 1).filter((q) => !q.w).length;
   }
-  // 參加獎：從「沒進得獎名次、而且每一題正式題都有作答」的人隨機抽，只抽一次、結果保留
-  async drawLucky() {
+  // 加碼獎：從「沒進得獎名次、而且每一題正式題都有作答」的人隨機抽（在 finish 自動抽，只抽一次、結果保留）
+  drawLucky(ranked) {
     const M = this.meta;
-    if (!M.lucky) {
-      const pz = M.pz || 30, need = this.playedRealCount();
-      const pool = this.ranking().filter((p, i) => i + 1 > pz && need > 0 && (p.na || 0) >= need);
-      M.lucky = shuffled(pool).slice(0, M.ld ?? 0).map((p) => ({ id: p.id, n: p.name }));
-      M.luckyPool = pool.length;
+    if (M.lucky) return;
+    const pz = M.pz || 30, need = this.playedRealCount();
+    const pool = ranked.filter((p, i) => i + 1 > pz && need > 0 && (p.na || 0) >= need);
+    M.lucky = shuffled(pool).slice(0, M.ld ?? 0).map((p) => ({ id: p.id, n: p.name }));
+    M.luckyPool = pool.length;
+    M.luckyShown = false;
+  }
+  // 主持人在大螢幕公布加碼獎：抽中的手機這時才收到通知
+  async showLucky() {
+    const M = this.meta;
+    if (!M.lucky) return;
+    const first = M.luckyShown === false;
+    if (first) {
+      M.luckyShown = true;
       await this.ctx.storage.put("meta", M);
       const ids = new Set(M.lucky.map((x) => x.id));
       for (const ws of this.sockets("p")) {
@@ -648,7 +666,7 @@ export class Game extends DurableObject {
         if (pid && ids.has(pid)) this.send(ws, { t: "lucky" });
       }
     }
-    this.toHosts({ t: "lucky", lucky: M.lucky.map((x) => x.n), pool: M.luckyPool ?? 0, anim: true });
+    this.toHosts({ t: "lucky", lucky: M.lucky.map((x) => x.n), pool: M.luckyPool ?? 0, anim: first });
   }
   async savePlayers(list) {
     for (let i = 0; i < list.length; i += 128) {
@@ -668,8 +686,8 @@ export class Game extends DurableObject {
     };
   }
   playerFinal(p) {
-    const lk = (this.meta.lucky || []).some((x) => x.id === p.id);
-    return { rk: p.rk, sc: p.score, of: this.activePlayers().length, pz: this.meta.pz || 30, lk: lk ? 1 : 0 };
+    const pr = this.prizeOf(p, p.rk, true);
+    return { rk: p.rk, sc: p.score, of: this.activePlayers().length, pz: this.meta.pz || 30, lk: pr === "bonus" ? 1 : 0, pr };
   }
 
   async reveal() {
@@ -737,10 +755,13 @@ export class Game extends DurableObject {
     const ranked = this.ranking();
     this.assignRanks(ranked);
     const pz = M.pz || 30;
+    this.drawLucky(ranked); // 名次確定的同時自動抽加碼獎
+    const bonus = new Set((M.lucky || []).map((x) => x.id));
     M.fin = {
       top: ranked.slice(0, 5).map((p) => ({ n: p.name, s: p.score })),
       more: ranked.slice(5, pz).map((p) => ({ n: p.name, s: p.score })), // 第 6 名～得獎名次
-      pz, total: ranked.length, ld: M.ld ?? 0,
+      pz, total: ranked.length, ld: (M.lucky || []).length,
+      npa: ranked.filter((p, i) => i + 1 > pz && !bonus.has(p.id) && (p.na || 0) >= 1).length, // 參加獎人數
     };
     M.cleanupAt = Date.now() + CLEANUP_AFTER_END_MS;
     await this.ctx.storage.put("meta", M);

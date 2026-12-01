@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>慶生搶答・主持人</title>
-<link rel="stylesheet" href="css/style.css?v=20261202b">
+<link rel="stylesheet" href="css/style.css?v=20261203a">
 </head>
 <body>
 <div class="bg" id="bg"><div></div><div></div></div>
@@ -78,11 +78,11 @@
               <input class="field" id="pz" type="number" min="1" max="200" value="20">
             </div>
             <div>
-              <label for="ld">參加獎（抽幾位）</label>
+              <label for="ld">加碼獎（抽幾位）</label>
               <input class="field" id="ld" type="number" min="0" max="100" value="5">
             </div>
           </div>
-          <p class="muted" style="font-size:.85rem;margin:6px 0 0">參加獎：遊戲結束後，從「沒進得獎名次、而且每一題都有作答」的同仁裡隨機抽。0 = 不抽。</p>
+          <p class="muted" style="font-size:.85rem;margin:6px 0 0">加碼獎：按「看最終結果」時自動從「沒進得獎名次、而且每一題都有作答」的同仁裡隨機抽，由主持人在大螢幕公布。0 = 不抽。其餘沒進得獎名次、至少答一題的同仁都是參加獎。</p>
           <div class="row" style="margin-top:14px;grid-template-columns:2fr 1fr">
             <div>
               <label for="note">活動說明（選填，會顯示在 QR 海報和同仁手機上）</label>
@@ -191,7 +191,7 @@
       <div class="board" style="max-width:640px;margin:10px auto 0;width:100%"><ol id="rest"></ol></div>
       <div style="display:flex;justify-content:flex-end;gap:12px;flex-wrap:wrap">
         <button class="btn gold" id="btnMore">🎁 得獎名單 第 6–30 名 ▶</button>
-        <button class="btn gold" id="btnLucky">🍀 抽參加獎</button>
+        <button class="btn gold" id="btnLucky">🍀 公布加碼獎</button>
         <button class="btn ghost" id="btnExport2">⬇ 下載完整排名</button>
         <button class="btn ghost" id="btnReplay">再揭曉一次</button>
         <button class="btn ghost" id="btnReset2">↺ 重置（同一個 PIN 再玩）</button>
@@ -204,16 +204,16 @@
         <h1 class="winners-title" style="font-size:2.6rem" id="wTitle">🎁 得獎名單</h1>
         <div style="display:flex;gap:10px">
           <button class="btn ghost" id="btnBack">◀ 回前 5 名</button>
-          <button class="btn gold" id="btnLucky2">🍀 抽參加獎</button>
+          <button class="btn gold" id="btnLucky2">🍀 公布加碼獎</button>
           <button class="btn ghost" id="btnExport3">⬇ 下載完整排名</button>
         </div>
       </div>
       <div class="wgrid" id="wGrid"></div>
     </section>
-    <!-- 參加獎抽獎 -->
+    <!-- 加碼獎公布 -->
     <section data-screen id="sLucky" class="hidden" style="display:flex;flex-direction:column;gap:18px">
       <div class="qhead">
-        <h1 class="winners-title" style="font-size:2.6rem" id="lkTitle">🍀 參加獎</h1>
+        <h1 class="winners-title" style="font-size:2.6rem" id="lkTitle">🍀 加碼獎</h1>
         <div style="display:flex;gap:10px">
           <button class="btn ghost" id="lkBack">◀ 回得獎名單</button>
           <button class="btn ghost" id="btnExport4">⬇ 下載完整排名</button>
@@ -256,7 +256,7 @@
       <select class="field" id="s_sw"><option value="0">0%：答對一律 1000 分</option><option value="25">25%：答對 750～1000 分</option><option value="50">50%：答對 500～1000 分</option></select></div>
     <div><label><input type="checkbox" id="s_streak"> 連續答對加成：第 2 題起每連對一題 +200（上限 +1000）</label></div>
     <div><label for="s_pz">得獎名次（前幾名）</label><input class="field" id="s_pz" type="number" min="1" max="200"></div>
-    <div><label for="s_ld">參加獎（抽幾位；0 = 不抽）</label><input class="field" id="s_ld" type="number" min="0" max="100"></div>
+    <div><label for="s_ld">加碼獎（抽幾位；0 = 不抽）</label><input class="field" id="s_ld" type="number" min="0" max="100"></div>
     <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:6px">
       <button class="btn small" style="background:#8A94A8" id="setCancel" type="button">取消</button>
       <button class="btn small" id="setSave" type="button">儲存</button>
@@ -274,11 +274,11 @@
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
-<script src="js/config.js?v=20261202b"></script>
-<script src="js/common.js?v=20261202b"></script>
-<script src="js/sound.js?v=20261202b"></script>
-<script src="js/fx.js?v=20261202b"></script>
-<script src="js/questions.js?v=20261202b"></script>
-<script src="js/host.js?v=20261202b"></script>
+<script src="js/config.js?v=20261203a"></script>
+<script src="js/common.js?v=20261203a"></script>
+<script src="js/sound.js?v=20261203a"></script>
+<script src="js/fx.js?v=20261203a"></script>
+<script src="js/questions.js?v=20261203a"></script>
+<script src="js/host.js?v=20261203a"></script>
 </body>
 </html>
