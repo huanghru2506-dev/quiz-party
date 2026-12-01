@@ -49,7 +49,10 @@ function json(data, status, headers) {
 }
 
 // 主持人可修改的畫面文字（與 docs/js/common.js 的 TX_FIELDS 對應）
-const TX_KEYS = { title: 30, namePh: 40, tip: 80, lobby: 80, podium: 30, win: 80, lose: 80 };
+const TX_KEYS = {
+  title: 30, namePh: 40, tip: 80, lobby: 80, podium: 30, win: 80, lose: 80,
+  titleEn: 40, namePhEn: 50, tipEn: 120, lobbyEn: 120, winEn: 120, loseEn: 120, // 英文版
+};
 function cleanTx(tx) {
   const out = {};
   if (tx && typeof tx === "object") for (const [k, max] of Object.entries(TX_KEYS)) { const v = cleanText(tx[k], max); if (v) out[k] = v; }
@@ -83,7 +86,13 @@ function validateGame(body) {
     if (sec < 5 || sec > 120) return { error: `第 ${i + 1} 題秒數需在 5–120 之間` };
     const m = clampMult(r.m);
     const v = Number.isInteger(r.v) && r.v >= 0 && r.v <= 3 ? r.v : -1; // 核心價值 0–3，-1 = 無
-    qs.push({ q, o, a, sec, m, v });
+    const item = { q, o, a, sec, m, v };
+    // 英文版（選填）：題目 qe、選項 oe（與 o 同長度，空白 = 顯示中文）
+    const qe = cleanText(r.qe, 400);
+    const oe = Array.isArray(r.oe) ? o.map((_, j) => cleanText(r.oe[j], 150)) : [];
+    if (qe) item.qe = qe;
+    if (oe.some((x) => x)) item.oe = oe;
+    qs.push(item);
   }
   const pz = Math.min(200, Math.max(5, Math.round(Number(body.pz) || 30))); // 得獎名次
   return { game: { mode, streak, qs, note: cleanText(body.note, 60), pz, tx: cleanTx(body.tx) } };
@@ -430,7 +439,7 @@ export class Game extends DurableObject {
   playerQuestion() {
     const M = this.meta, q = M.qs[M.qi], now = Date.now();
     return {
-      i: M.qi, n: M.qs.length, q: q.q, o: q.o, sec: q.sec, m: q.m || 1, v: q.v ?? -1,
+      i: M.qi, n: M.qs.length, q: q.q, o: q.o, qe: q.qe, oe: q.oe, sec: q.sec, m: q.m || 1, v: q.v ?? -1,
       lead: Math.max(0, M.qStart - now), rem: Math.max(0, M.qEnd - now),
     };
   }
@@ -521,7 +530,7 @@ export class Game extends DurableObject {
     const q = this.meta.qs[L.qi];
     return {
       ok: L.ok, pts: L.pts, sc: p.score, rk: p.rk, of: L.of, st: p.streak, a: L.a, my: L.my,
-      no: q.o.length, at: q.o[L.a], m: q.m || 1, d: p.prk ? p.prk - p.rk : 0,
+      no: q.o.length, at: q.o[L.a], ate: (q.oe && q.oe[L.a]) || undefined, m: q.m || 1, d: p.prk ? p.prk - p.rk : 0,
     };
   }
   playerFinal(p) {
@@ -558,7 +567,7 @@ export class Game extends DurableObject {
     const ranked = this.ranking();
     this.assignRanks(ranked);
     const top = ranked.slice(0, 5).map((p) => ({ n: p.name, s: p.score, d: p.prk ? p.prk - p.rk : 0 }));
-    M.lastRv = { qi, n: M.qs.length, q: q.q, o: q.o, a: q.a, m: q.m || 1, v: q.v ?? -1, cnt, top, total: list.length, last: qi === M.qs.length - 1, nx: this.nextInfo() };
+    M.lastRv = { qi, n: M.qs.length, q: q.q, o: q.o, qe: q.qe, oe: q.oe, a: q.a, m: q.m || 1, v: q.v ?? -1, cnt, top, total: list.length, last: qi === M.qs.length - 1, nx: this.nextInfo() };
     await this.ctx.storage.put("meta", M);
     await this.savePlayers(list);
     await this.scheduleAlarm();

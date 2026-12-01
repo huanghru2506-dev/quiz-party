@@ -15,6 +15,7 @@
     <div class="tools">
       <span id="connState" class="hidden" style="color:#FFD34D;font-weight:800">⚠ 連線中斷，重新連線中…</span>
       <button class="btn small" id="btnSound">🔇 開啟音效</button>
+      <button class="btn small" id="btnEn" title="大螢幕題目下方加一行英文">EN 字幕：開</button>
       <button class="btn small hidden" id="btnExport">⬇ 下載排名</button>
       <button class="btn small hidden" id="btnPlayers">名單 / 踢人</button>
       <button class="btn small hidden" id="btnEnd">結束遊戲</button>
@@ -82,7 +83,7 @@
             <button class="btn small secondary" id="btnSample" type="button">使用範例題目</button>
             <a href="samples/template.csv" download="題目範本.csv" style="color:var(--navy);font-weight:700">下載 CSV 範本</a>
           </div>
-          <p class="muted" style="font-size:.9rem;margin:8px 0">CSV 欄位：題目, 選項A, 選項B, 選項C, 選項D, 答案(A–D), 秒數, 倍數(1/2/3), 核心價值(速度／執行力／當責／持續學習)。是非題只填選項A、B。倍數也可以在遊戲中由主持人臨時調整。題目只會上傳到後端，不會放進 GitHub。</p>
+          <p class="muted" style="font-size:.9rem;margin:8px 0">CSV 欄位：題目, 選項A, 選項B, 選項C, 選項D, 答案(A–D), 秒數, 倍數(1/2/3), 核心價值(速度／執行力／當責／持續學習)，後面可再加英文：題目EN, 選項A_EN～選項D_EN（空白就顯示中文）。是非題只填選項A、B。倍數也可以在遊戲中由主持人臨時調整。題目只會上傳到後端，不會放進 GitHub。</p>
           <div class="err" id="qErr"></div>
           <div class="qlist hidden" id="qList"></div>
         </div>
@@ -196,7 +197,7 @@
 <div class="modal hidden" id="txModal">
   <div class="box">
     <b style="font-size:1.2rem">✏️ 顯示文字</b>
-    <div class="muted" style="font-size:.9rem">空白就用預設文字。按「儲存」後，大螢幕和所有同仁的手機會立刻更新。</div>
+    <div class="muted" style="font-size:.9rem">空白就用預設文字。每一欄下面淺灰色的是英文版（給手機切到 English 的同仁看）。按「儲存」後，大螢幕和所有同仁的手機會立刻更新。</div>
     <div><label for="txNote">活動說明（QR 海報、邀請文字、手機等待畫面）</label><input class="field" id="txNote" maxlength="60"></div>
     <div class="txgrid" id="txEdit"></div>
     <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:6px">

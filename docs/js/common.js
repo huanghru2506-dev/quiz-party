@@ -4,29 +4,31 @@ const WS_BASE = API.replace(/^http/, "ws");
 const FATAL = new Set(["kicked", "nopin", "ended", "auth", "replaced", "full", "reset"]);
 const LETTERS = ["A", "B", "C", "D"];
 // 四個核心價值（順序 = 題目檔裡的編號 0–3）
-// mascot = 代表角色（img/mascot/<img>.png，去背 PNG）
+// mascot = 代表角色（img/mascot/<img>.png，去背 PNG）；en / animalEn = 英文名稱（要改英文譯名就改這裡）
 const VALUES = [
-  { key: "speed", name: "速度", animal: "海豚", img: "speed", color: "#1C7ED6" },
-  { key: "execution", name: "執行力", animal: "鮭魚", img: "execution", color: "#0B8A6E" },
-  { key: "ownership", name: "當責", animal: "企鵝", img: "ownership", color: "#E08A00" },
-  { key: "learning", name: "持續學習", animal: "寄居蟹", img: "learning", color: "#E8590C" },
+  { key: "speed", name: "速度", en: "Speed", animal: "海豚", animalEn: "Dolphin", img: "speed", color: "#1C7ED6" },
+  { key: "execution", name: "執行力", en: "Execution", animal: "鮭魚", animalEn: "Salmon", img: "execution", color: "#0B8A6E" },
+  { key: "ownership", name: "當責", en: "Ownership", animal: "企鵝", animalEn: "Penguin", img: "ownership", color: "#E08A00" },
+  { key: "learning", name: "持續學習", en: "Continuous Learning", animal: "寄居蟹", animalEn: "Hermit Crab", img: "learning", color: "#E8590C" },
 ];
 VALUES.forEach((v) => (v.mascot = `img/mascot/${v.img}.png`));
 const valueOf = (v) => (v >= 0 && v < VALUES.length ? VALUES[v] : null);
 function mascotImg(v, cls = "mascot") { return el("img", { class: cls, src: v.mascot, alt: `${v.animal}（${v.name}）`, draggable: "false" }); }
 
-// 畫面上可以由主持人修改的文字（空白 = 用預設值）。後端 worker/src/index.js 的 TX_KEYS 要同步
+// 畫面上可以由主持人修改的文字（空白 = 用預設值）。英文版存在 <k>En。後端 worker/src/index.js 的 TX_KEYS 要同步
 const TX_FIELDS = [
-  { k: "title", label: "遊戲名稱（左上角、加入頁大標題、海報）", def: "慶生搶答 🎂", max: 30 },
-  { k: "namePh", label: "暱稱欄的提示", def: "工號＋名稱（例：A1234 小美）", max: 40 },
-  { k: "tip", label: "加入頁的說明", def: "請用【工號＋喜歡的名稱】，得獎時才找得到你 🎁", max: 80 },
-  { k: "lobby", label: "加入後的等待訊息", def: "請看大螢幕，等主持人開始", max: 80 },
+  { k: "title", label: "遊戲名稱（左上角、加入頁大標題、海報）", def: "慶生搶答 🎂", defEn: "Birthday Quiz 🎂", max: 30 },
+  { k: "namePh", label: "暱稱欄的提示", def: "工號＋名稱（例：A1234 小美）", defEn: "ID + name (e.g. A1234 Anna)", max: 40 },
+  { k: "tip", label: "加入頁的說明", def: "請用【工號＋喜歡的名稱】，得獎時才找得到你 🎁", defEn: "Please use your [Employee ID + a name] so we can find you if you win 🎁", max: 80 },
+  { k: "lobby", label: "加入後的等待訊息", def: "請看大螢幕，等主持人開始", defEn: "Watch the big screen and wait for the host to start", max: 80 },
   { k: "podium", label: "頒獎台標題", def: "🎉 恭喜得獎 🎉", max: 30 },
-  { k: "win", label: "手機上的得獎訊息（{N} = 得獎名次）", def: "🎁 恭喜得獎（前 {N} 名）！請保留此畫面，依主持人說明領獎", max: 80 },
-  { k: "lose", label: "手機上的未得獎訊息", def: "謝謝參加，祝壽星生日快樂！🎂", max: 80 },
+  { k: "win", label: "手機上的得獎訊息（{N} = 得獎名次）", def: "🎁 恭喜得獎（前 {N} 名）！請保留此畫面，依主持人說明領獎", defEn: "🎁 Congratulations, you won (top {N})! Keep this screen and follow the host's instructions to claim your prize", max: 80 },
+  { k: "lose", label: "手機上的未得獎訊息", def: "謝謝參加，祝壽星生日快樂！🎂", defEn: "Thanks for playing! Happy birthday to our birthday stars! 🎂", max: 80 },
 ];
-function txt(tx, k) {
+// lang = "en" 時讀英文版；英文空白 → 英文預設（頒獎台只在大螢幕，沒有英文版）
+function txt(tx, k, lang) {
   const f = TX_FIELDS.find((x) => x.k === k);
+  if (lang === "en" && f && f.defEn) return (tx && tx[k + "En"]) || f.defEn;
   return (tx && tx[k]) || (f ? f.def : "");
 }
 const pick = (arr) => arr[(Math.random() * arr.length) | 0];

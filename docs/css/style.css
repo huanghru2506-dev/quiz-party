@@ -216,6 +216,15 @@ input, select { font: inherit; }
 .player header .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .player header .score { background: rgba(255,255,255,.18); padding: 4px 12px; border-radius: 999px; }
 .player header .snd { background: rgba(255,255,255,.18); color: #fff; padding: 4px 10px; border-radius: 999px; font-size: 1rem; }
+.player header .lang { font-size: .85rem; font-weight: 800; white-space: nowrap; }
+.helplink { color: #fff; font-weight: 800; opacity: .9; text-decoration: underline; }
+/* 大螢幕的英文字幕 */
+.en-sub { display: block; font-size: .62em; font-weight: 700; opacity: .75; margin-top: 6px; line-height: 1.25; }
+.opt .otext { display: flex; flex-direction: column; }
+.opt .en-sub { font-size: .6em; opacity: .9; margin-top: 2px; }
+.en-in { font-size: .72em; font-weight: 700; opacity: .85; margin-left: .4em; }
+.host.no-en .en-sub, .host.no-en .en-in { display: none; }
+.txgrid .field.en { background: #F3F6FB; }
 .player main { flex: 1; display: flex; flex-direction: column; padding: 16px; gap: 14px; }
 .player .center { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 14px; }
 .player h1 { font-size: 2.2rem; margin: 0; }

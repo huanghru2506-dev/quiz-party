@@ -12,37 +12,39 @@
   <div class="brandbar"></div>
   <header>
     <span class="name" id="hdrName">慶生搶答 🎂</span>
+    <button class="snd lang" id="btnLang" type="button">🌐 English</button>
     <button class="snd" id="btnSnd" type="button">🔇</button>
     <span class="score hidden" id="hdrScore">0 分</span>
   </header>
-  <div class="conn-banner hidden" id="connBanner">連線中斷，正在重新連線…</div>
+  <div class="conn-banner hidden" id="connBanner" data-i18n="conn">連線中斷，正在重新連線…</div>
   <main>
     <!-- 加入 -->
     <section data-screen id="sJoin" class="center">
       <div class="mascot-row"></div>
       <h1 id="joinTitle">慶生搶答 🎂</h1>
       <form class="join" id="joinForm" autocomplete="off">
-        <input class="field pin-field" id="pin" inputmode="numeric" pattern="\d{6}" maxlength="6" placeholder="遊戲 PIN" required>
+        <input class="field pin-field" id="pin" inputmode="numeric" pattern="\d{6}" maxlength="6" placeholder="遊戲 PIN" data-i18n-ph="pinPh" required>
         <input class="field" id="name" maxlength="20" placeholder="工號＋名稱（例：A1234 小美）" required>
         <div style="font-size:.9rem;opacity:.85;margin-top:-6px" id="joinTip">請用【工號＋喜歡的名稱】，得獎時才找得到你 🎁</div>
-        <button class="btn gold" type="submit" id="joinBtn">加入遊戲！</button>
+        <button class="btn gold" type="submit" id="joinBtn" data-i18n="join">加入遊戲！</button>
         <div class="err" id="joinErr" style="color:#FFD0D5"></div>
-        <div style="font-size:.9rem;opacity:.8">只需要暱稱，不會收集任何個人資料</div>
+        <div style="font-size:.9rem;opacity:.8" data-i18n="privacy">只需要暱稱，不會收集任何個人資料</div>
+        <a class="helplink" id="helpLink" href="help.html" target="_blank" data-i18n="help">❓ 怎麼玩？</a>
       </form>
     </section>
 
     <section data-screen id="sConnecting" class="center hidden">
-      <div class="spinner"></div><div class="big">連線中…</div>
+      <div class="spinner"></div><div class="big" data-i18n="connecting">連線中…</div>
     </section>
 
     <!-- 等待開始 -->
     <section data-screen id="sLobby" class="center hidden">
       <div class="mascot-row"></div>
-      <div class="big">你已加入！🎉</div>
+      <div class="big" data-i18n="joined">你已加入！🎉</div>
       <div class="pill gold" id="lobbyName"></div>
       <div class="pill hidden" id="lobbyNote"></div>
       <div style="opacity:.85" id="lobbyMsg">請看大螢幕，等主持人開始</div>
-      <div class="nextnote" style="font-weight:600;font-size:.95rem">💡 提前加入的話，可以先關掉網頁。<br>活動當天再打開同一個連結，就會自動回到遊戲。<br>換了手機或瀏覽器，輸入同一個暱稱即可。</div>
+      <div class="nextnote" style="font-weight:600;font-size:.95rem" data-i18n-html="early">💡 提前加入的話，可以先關掉網頁。<br>活動當天再打開同一個連結，就會自動回到遊戲。<br>換了手機或瀏覽器，輸入同一個暱稱即可。</div>
       <div class="nextnote hidden" id="lobbyNext"></div>
     </section>
 
@@ -66,7 +68,7 @@
     <!-- 已作答 -->
     <section data-screen id="sAnswered" class="center hidden">
       <div class="huge pop">🚀</div>
-      <div class="big">答案送出！</div>
+      <div class="big" data-i18n="sent">答案送出！</div>
       <div style="opacity:.85" id="ansLine"></div>
       <div class="spinner"></div>
     </section>
@@ -91,7 +93,7 @@
 
     <!-- 最終 -->
     <section data-screen id="sFinal" class="center hidden">
-      <div class="big">遊戲結束！</div>
+      <div class="big" data-i18n="over">遊戲結束！</div>
       <div style="opacity:.85" id="fLabel">你的名次</div>
       <div class="huge pop" id="fRank"></div>
       <div class="big" id="fScore"></div>
@@ -100,7 +102,7 @@
 
     <section data-screen id="sError" class="center hidden">
       <div class="big" id="errText"></div>
-      <button class="btn secondary" id="errBack">回到加入畫面</button>
+      <button class="btn secondary" id="errBack" data-i18n="back">回到加入畫面</button>
     </section>
   </main>
 </div>

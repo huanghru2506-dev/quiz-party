@@ -55,17 +55,34 @@
   function go(s) { screen = s; show(s); musicFor(s); }
 
   // ---------- 顯示文字 ----------
+  // 每一欄：中文 + 英文（英文給手機切到 English 的同仁看；頒獎台只在大螢幕，沒有英文欄）
+  const txKeys = () => TX_FIELDS.flatMap((f) => (f.defEn ? [f.k, f.k + "En"] : [f.k]));
   function txForm(box, prefix) {
     box.innerHTML = "";
     TX_FIELDS.forEach((f) => box.append(el("div", {},
       el("label", { for: prefix + f.k, text: f.label }),
-      el("input", { class: "field", id: prefix + f.k, maxlength: f.max, placeholder: "預設：" + f.def }))));
+      el("input", { class: "field", id: prefix + f.k, maxlength: f.max, placeholder: "預設：" + f.def }),
+      f.defEn ? el("input", { class: "field en", id: prefix + f.k + "En", maxlength: Math.round(f.max * 1.5), placeholder: "English (default: " + f.defEn + ")" }) : null)));
   }
   function txRead(prefix) {
     const tx = {};
-    TX_FIELDS.forEach((f) => { const v = $("#" + prefix + f.k).value.trim(); if (v) tx[f.k] = v; });
+    txKeys().forEach((k) => { const v = $("#" + prefix + k).value.trim(); if (v) tx[k] = v; });
     return tx;
   }
+  // 大螢幕英文字幕開關（記在這台電腦）
+  let showEn = (() => { try { return localStorage.getItem("qp_en") !== "0"; } catch { return true; } })();
+  function renderEnBtn() {
+    $("#host").classList.toggle("no-en", !showEn);
+    $("#btnEn").textContent = showEn ? "EN 字幕：開" : "EN 字幕：關";
+    $("#btnEn").classList.toggle("on", showEn);
+  }
+  $("#btnEn").addEventListener("click", () => {
+    showEn = !showEn;
+    try { localStorage.setItem("qp_en", showEn ? "1" : "0"); } catch {}
+    renderEnBtn();
+  });
+  renderEnBtn();
+  const enSub = (text, cls = "en-sub") => (text ? el("span", { class: cls, text }) : null);
   function applyTx() {
     const tx = (game && game.tx) || {};
     $("#topTitle").textContent = txt(tx, "title");
@@ -76,7 +93,7 @@
   txForm($("#txEdit"), "te_");
   $("#btnTexts").addEventListener("click", () => {
     const tx = game.tx || {};
-    TX_FIELDS.forEach((f) => ($("#te_" + f.k).value = tx[f.k] || ""));
+    txKeys().forEach((k) => ($("#te_" + k).value = tx[k] || ""));
     $("#txNote").value = game.note || "";
     $("#txModal").classList.remove("hidden");
   });
@@ -98,14 +115,20 @@
     box.innerHTML = "";
     if (res.questions.length) {
       const t = el("table", {}, el("tr", {}, ...["#", "核心價值", "題目", "選項", "秒", "倍數"].map((h) => el("th", { text: h }))));
+      let noEn = 0;
       res.questions.forEach((q, i) => {
         const opts = el("td");
-        q.o.forEach((o, j) => opts.append(el("span", { class: j === q.a ? "ans" : "", text: `${optLabel(j, q.o.length)}. ${o}${j === q.a ? " ✔" : ""}　` })));
+        q.o.forEach((o, j) => {
+          const oe = q.oe && q.oe[j];
+          opts.append(el("span", { class: j === q.a ? "ans" : "", text: `${optLabel(j, q.o.length)}. ${o}${oe ? " / " + oe : ""}${j === q.a ? " ✔" : ""}　` }));
+        });
+        if (!q.qe) noEn++;
         const v = valueOf(q.v);
-        t.append(el("tr", {}, el("td", { text: i + 1 }), el("td", {}, v ? mascotImg(v, "mini") : null, v ? " " + v.name : "—"), el("td", { text: q.q }), opts,
+        t.append(el("tr", {}, el("td", { text: i + 1 }), el("td", {}, v ? mascotImg(v, "mini") : null, v ? " " + v.name : "—"),
+          el("td", {}, q.q, q.qe ? el("div", { class: "muted", style: "font-size:.85em", text: "EN: " + q.qe }) : el("div", { class: "err", style: "font-size:.85em", text: "（沒有英文，英文手機會顯示中文）" })), opts,
           el("td", { text: q.sec }), el("td", { class: q.m > 1 ? "x2" : "", text: "×" + q.m })));
       });
-      box.append(t);
+      box.append(el("div", { class: "muted", style: "font-weight:800;margin-bottom:6px", text: noEn ? `⚠ 有 ${noEn} 題沒有英文翻譯` : "✔ 每一題都有英文翻譯" }), t);
     }
     box.classList.toggle("hidden", !res.questions.length);
     $("#btnCreate").disabled = !questions;
@@ -289,14 +312,16 @@
     g.fillStyle = "#5B6478"; g.font = font(40, 800); g.fillText("遊戲 PIN", W / 2, 1035);
     g.fillStyle = "#E60A14"; g.font = font(130); g.fillText(game.pin, W / 2, 1160);
     g.fillStyle = "#fff"; g.font = font(44, 800);
-    g.fillText("📱 掃描 → 輸入【工號＋名稱】→ 等待開始", W / 2, 1285);
-    g.font = font(32, 600); g.fillStyle = "rgba(255,255,255,.85)";
-    g.fillText(url.host + url.pathname.replace(/index\.html$/, ""), W / 2, 1340);
+    g.fillText("📱 掃描 → 輸入【工號＋名稱】→ 等待開始", W / 2, 1268);
+    g.font = font(32, 700); g.fillStyle = "rgba(255,255,255,.92)";
+    g.fillText("Scan → enter [Employee ID + name] → wait to start  (English: auto / 🌐 button)", W / 2, 1316);
+    g.font = font(28, 600); g.fillStyle = "rgba(255,255,255,.75)";
+    g.fillText(url.host + url.pathname.replace(/index\.html$/, ""), W / 2, 1358);
     // 四個核心價值角色（牌子上已有名稱）
     const imgs = await Promise.all(VALUES.map((v) => loadImg(v.mascot)));
     VALUES.forEach((v, i) => {
-      const cx = 165 + i * 250, sz = 190;
-      if (imgs[i]) g.drawImage(imgs[i], cx - sz / 2, 1362, sz, sz);
+      const cx = 165 + i * 250, sz = 180;
+      if (imgs[i]) g.drawImage(imgs[i], cx - sz / 2, 1374, sz, sz);
     });
     const a = document.createElement("a");
     a.download = `${title.replace(/[\\/:*?"<>|\s]/g, "")}_PIN${game.pin}.png`;
@@ -306,7 +331,8 @@
   }
   function inviteText() {
     const url = playerUrl().href;
-    return `【${txt(game.tx, "title")}】${game.note ? game.note : ""}\n用手機打開連結就能加入（可以先加入，活動當天再打開同一個連結就會自動回到遊戲）：\n${url}\n遊戲 PIN：${game.pin}\n暱稱請用【工號＋喜歡的名稱】（例：A1234 小美），得獎時才找得到你 🎁`;
+    return `【${txt(game.tx, "title")}】${game.note ? game.note : ""}\n用手機打開連結就能加入（可以先加入，活動當天再打開同一個連結就會自動回到遊戲）：\n${url}\n遊戲 PIN：${game.pin}\n暱稱請用【工號＋喜歡的名稱】（例：A1234 小美），得獎時才找得到你 🎁\n\n` +
+      `[${txt(game.tx, "title", "en")}] Open the link on your phone to join (you can join early; on the event day, open the same link and you'll be back in the game). The page switches to English automatically, or tap 🌐 English.\n${url}\nGame PIN: ${game.pin}\nNickname: your Employee ID + a name (e.g. A1234 Anna), so we can find you if you win 🎁`;
   }
   $("#btnPoster").addEventListener("click", () => makePoster().catch((e) => toast("海報產生失敗：" + e.message)));
   $("#btnInvite").addEventListener("click", async () => {
@@ -350,7 +376,7 @@
     VALUES.forEach((v) => {
       const pic = el("div", { class: "pic" }, mascotImg(v));
       pic.style.background = `radial-gradient(circle at 50% 70%, #fff 0, ${v.color}55 70%), ${v.color}33`;
-      box.append(el("div", { class: "vcard" }, pic, el("div", { class: "nm" }, el("b", { text: v.name }), el("span", { text: v.animal }))));
+      box.append(el("div", { class: "vcard" }, pic, el("div", { class: "nm" }, el("b", {}, v.name, enSub(v.en, "en-in")), el("span", {}, v.animal, enSub(v.animalEn, "en-in")))));
     });
   }
 
@@ -420,7 +446,7 @@
   function tagsFor(q) {
     const span = el("span", { style: "display:inline-flex;gap:10px;align-items:center" });
     const v = valueOf(q.v);
-    if (v) span.append(el("span", { class: "vchip", style: `background:${v.color}` }, el("span", { class: "ico" }, mascotImg(v)), v.name));
+    if (v) span.append(el("span", { class: "vchip", style: `background:${v.color}` }, el("span", { class: "ico" }, mascotImg(v)), v.name, enSub(v.en, "en-in")));
     if (q.m > 1) span.append(el("span", { class: "mchip", text: `⚡ ×${q.m} 分數` }));
     return span;
   }
@@ -428,7 +454,9 @@
     box.innerHTML = "";
     q.o.forEach((text, i) => {
       const cls = "opt " + optClass(i, q.o.length) + (correct !== undefined ? (i === correct ? " right" : " dim") : "");
-      const d = el("div", { class: cls }, el("span", { class: "letter", text: optLabel(i, q.o.length) }), el("span", { text }));
+      const oe = q.oe && q.oe[i];
+      const d = el("div", { class: cls }, el("span", { class: "letter", text: optLabel(i, q.o.length) }),
+        el("span", { class: "otext" }, text, oe && oe !== text ? enSub(oe) : null));
       if (correct === i) d.append(el("span", { class: "tick", text: "✔" }));
       box.append(d);
     });
@@ -439,7 +467,7 @@
     bgForValue(q.v);
     $("#qNo").textContent = `第 ${q.i + 1} / ${q.n} 題`;
     const tags = $("#qTags"); tags.innerHTML = ""; tags.append(tagsFor(q));
-    $("#qTitle").textContent = q.q;
+    const qt = $("#qTitle"); qt.textContent = q.q; if (q.qe) qt.append(enSub(q.qe));
     $("#aCount").textContent = ac || 0;
     $("#qOpts").innerHTML = "";
     const t0 = performance.now();
@@ -459,7 +487,7 @@
     const vb = $("#rdValue"); vb.innerHTML = "";
     if (v) {
       const pic = el("div", { class: "pic" }); pic.style.backgroundImage = `url("${v.mascot}")`;
-      vb.append(pic, el("span", { text: v.name }));
+      vb.append(pic, el("span", {}, v.name, enSub(v.en, "en-in")));
     }
     const mb = $("#rdMult"); mb.innerHTML = "";
     if (q.m > 1) mb.append(el("span", { class: "mbanner", text: `⚡ ×${q.m} ${q.m === 2 ? "雙倍" : "三倍"}分數 ⚡` }));
@@ -521,7 +549,7 @@
     nx = rv.nx;
     $("#rNo").textContent = `第 ${rv.qi + 1} / ${rv.n} 題・答案揭曉`;
     const tags = $("#rTags"); tags.innerHTML = ""; tags.append(tagsFor(rv));
-    $("#rTitle").textContent = rv.q;
+    const rt = $("#rTitle"); rt.textContent = rv.q; if (rv.qe) rt.append(enSub(rv.qe));
     $("#btnNext").textContent = rv.last ? "看最終結果 🏆" : "下一題 ▶";
     const max = Math.max(1, ...rv.cnt);
     const bars = $("#bars");

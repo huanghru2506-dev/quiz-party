@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#283A5A">
+<title>怎麼玩 How to play</title>
+<style>
+  :root { --red: #E60A14; --navy: #283A5A; --gold: #FFC233; --ink: #1B2333; --muted: #5B6478; --bg: #F3F5F9; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Microsoft JhengHei", "PingFang TC", "Noto Sans TC", system-ui, sans-serif; background: var(--bg); color: var(--ink); line-height: 1.6; }
+  .bar { height: 8px; background: linear-gradient(90deg, var(--red) 0 30%, var(--gold) 30% 34%, var(--navy) 34%); }
+  header { background: var(--navy); color: #fff; padding: 18px 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  header h1 { margin: 0; font-size: 1.35rem; }
+  header button { background: rgba(255,255,255,.18); color: #fff; border: 0; border-radius: 999px; padding: 6px 14px; font: inherit; font-weight: 800; cursor: pointer; }
+  main { max-width: 720px; margin: 0 auto; padding: 16px; display: grid; gap: 14px; }
+  .card { background: #fff; border-radius: 16px; padding: 16px 18px; box-shadow: 0 2px 10px rgba(20,30,60,.08); }
+  .card h2 { margin: 0 0 8px; font-size: 1.1rem; color: var(--navy); display: flex; gap: 10px; align-items: center; }
+  .num { background: var(--red); color: #fff; width: 30px; height: 30px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; flex: none; font-size: 1rem; }
+  ul { margin: 6px 0 0; padding-left: 1.3em; }
+  li { margin: 3px 0; }
+  .note { background: #FFF6DD; border-left: 5px solid var(--gold); }
+  .chips { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+  .chip { color: #fff; font-weight: 900; border-radius: 10px; padding: 6px 14px; }
+  .muted { color: var(--muted); font-size: .9rem; }
+  [data-l] { display: none; }
+  body.zh [data-l="zh"], body.en [data-l="en"] { display: block; }
+  body.zh span[data-l="zh"], body.en span[data-l="en"] { display: inline; }
+  @media print { header button { display: none; } body { background: #fff; } .card { box-shadow: none; border: 1px solid #ddd; break-inside: avoid; } }
+</style>
+</head>
+<body class="zh">
+<div class="bar"></div>
+<header>
+  <h1><span data-l="zh">📱 怎麼玩？</span><span data-l="en">📱 How to play</span></h1>
+  <button id="sw" type="button">🌐 English</button>
+</header>
+<main>
+  <div class="card">
+    <h2><span class="num">1</span><span data-l="zh">掃描 QR code</span><span data-l="en">Scan the QR code</span></h2>
+    <div data-l="zh"><ul>
+      <li>用手機相機掃描海報或大螢幕上的 QR code，會打開遊戲網頁。<b>不用安裝 App</b>。</li>
+      <li>手機是中文就顯示中文，其他語言會自動顯示英文。右上角「🌐」可以隨時切換中文／English。</li>
+      <li>沒辦法掃描的話，用瀏覽器打開大螢幕上的網址，再輸入 6 位數的遊戲 PIN。</li>
+    </ul></div>
+    <div data-l="en"><ul>
+      <li>Scan the QR code on the poster or the big screen with your phone camera. The game page opens. <b>No app needed.</b></li>
+      <li>The page shows English automatically if your phone is not set to Chinese. Tap "🌐" at the top right to switch between 中文 and English at any time.</li>
+      <li>Can't scan? Open the web address shown on the big screen and enter the 6-digit Game PIN.</li>
+    </ul></div>
+  </div>
+
+  <div class="card">
+    <h2><span class="num">2</span><span data-l="zh">輸入暱稱，加入遊戲</span><span data-l="en">Enter a nickname and join</span></h2>
+    <div data-l="zh"><ul>
+      <li>暱稱請填<b>【工號＋喜歡的名稱】</b>，例如：A1234 小美。得獎時才找得到你。</li>
+      <li>按「加入遊戲！」，看到「你已加入！🎉」就完成了。</li>
+      <li>只收暱稱，不收任何個人資料。</li>
+    </ul></div>
+    <div data-l="en"><ul>
+      <li>For your nickname, use <b>your Employee ID + a name</b>, for example: A1234 Anna. This is how we find you if you win.</li>
+      <li>Tap "Join!". When you see "You're in! 🎉", you're done.</li>
+      <li>We only collect a nickname. No personal data.</li>
+    </ul></div>
+  </div>
+
+  <div class="card">
+    <h2><span class="num">3</span><span data-l="zh">作答</span><span data-l="en">Answer the questions</span></h2>
+    <div data-l="zh"><ul>
+      <li>題目會同時出現在大螢幕和你的手機上。</li>
+      <li>在手機上點你的答案（彩色大按鈕）。每題只能答一次，按了就不能改。</li>
+      <li>是非題：<b>O = 對</b>、<b>X = 錯</b>。</li>
+    </ul></div>
+    <div data-l="en"><ul>
+      <li>Each question appears on the big screen and on your phone.</li>
+      <li>Tap your answer (the big colored buttons) on your phone. You can answer only once, so choose carefully.</li>
+      <li>True/False questions: <b>O = True</b>, <b>X = False</b>.</li>
+    </ul></div>
+    <div class="chips"><span class="chip" style="background:#E60A14">A</span><span class="chip" style="background:#3A5287">B</span><span class="chip" style="background:#00838F">C</span><span class="chip" style="background:#6A3D9A">D</span></div>
+  </div>
+
+  <div class="card">
+    <h2><span class="num">4</span><span data-l="zh">計分</span><span data-l="en">Scoring</span></h2>
+    <div data-l="zh"><ul>
+      <li>答對才有分，<b>越快答對分數越高</b>（最高 1000 分）。答錯或沒答是 0 分。</li>
+      <li>連續答對有額外加分。</li>
+      <li>出現「⚡ ×2」「⚡ ×3」的題目，分數會加倍！</li>
+      <li>每題結束後，手機會顯示你答對了沒有、得幾分、目前第幾名。</li>
+    </ul></div>
+    <div data-l="en"><ul>
+      <li>You get points only for correct answers. <b>The faster you answer correctly, the more points you get</b> (up to 1000). Wrong or no answer = 0.</li>
+      <li>Correct answers in a row give you bonus points.</li>
+      <li>Questions marked "⚡ ×2" or "⚡ ×3" give double or triple points!</li>
+      <li>After each question, your phone shows whether you were right, your points, and your rank.</li>
+    </ul></div>
+  </div>
+
+  <div class="card">
+    <h2><span class="num">5</span><span data-l="zh">結束與領獎</span><span data-l="en">Results and prizes</span></h2>
+    <div data-l="zh"><ul>
+      <li>最後大螢幕會公布前幾名，手機會顯示你的最終名次。</li>
+      <li>得獎的話，<b>請保留手機畫面</b>，依主持人說明領獎。</li>
+    </ul></div>
+    <div data-l="en"><ul>
+      <li>At the end, the big screen shows the winners and your phone shows your final rank.</li>
+      <li>If you win, <b>keep the screen open on your phone</b> and follow the host's instructions to get your prize.</li>
+    </ul></div>
+  </div>
+
+  <div class="card note">
+    <h2>💡 <span data-l="zh">常見問題</span><span data-l="en">FAQ</span></h2>
+    <div data-l="zh"><ul>
+      <li><b>提前加入了，可以關掉網頁嗎？</b> 可以。活動當天打開同一個連結（或再掃一次 QR code），會自動回到遊戲。</li>
+      <li><b>網路斷了／不小心關掉了？</b> 重新打開同一個連結，分數都還在。</li>
+      <li><b>換了手機？</b> 遊戲開始前，輸入同一個 PIN 和同一個暱稱就能回來。</li>
+      <li><b>顯示「這個暱稱已有人使用」？</b> 換一個暱稱，例如在後面加一個字。</li>
+      <li><b>手機沒有聲音？</b> 手機預設靜音，只會震動。想聽音效可以按右上角 🔇。</li>
+    </ul></div>
+    <div data-l="en"><ul>
+      <li><b>I joined early. Can I close the page?</b> Yes. On the event day, open the same link (or scan the QR code again) and you'll be back in the game.</li>
+      <li><b>Lost the connection or closed the page by mistake?</b> Open the same link again. Your score is saved.</li>
+      <li><b>Using a different phone?</b> Before the game starts, enter the same PIN and the same nickname to get back in.</li>
+      <li><b>"This nickname is taken"?</b> Choose a different nickname, for example add a letter at the end.</li>
+      <li><b>No sound?</b> Phones are muted by default and only vibrate. Tap 🔇 at the top right to turn sound on.</li>
+    </ul></div>
+  </div>
+  <p class="muted" style="text-align:center"><span data-l="zh">祝大家玩得開心，壽星生日快樂！🎂</span><span data-l="en">Have fun, and happy birthday to our birthday stars! 🎂</span></p>
+</main>
+<script>
+  (function () {
+    var p = new URLSearchParams(location.search).get("lang");
+    var lang = p === "en" || p === "zh" ? p : (/^zh/i.test(navigator.language || "") ? "zh" : "en");
+    function set(l) {
+      lang = l;
+      document.body.className = l;
+      document.documentElement.lang = l === "en" ? "en" : "zh-Hant";
+      document.getElementById("sw").textContent = l === "en" ? "🌐 中文" : "🌐 English";
+    }
+    document.getElementById("sw").addEventListener("click", function () { set(lang === "en" ? "zh" : "en"); });
+    set(lang);
+  })();
+</script>
+</body>
+</html>

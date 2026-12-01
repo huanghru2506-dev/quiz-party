@@ -51,7 +51,12 @@ function normalize(list, defSec) {
   list.forEach((r, idx) => {
     const n = idx + 1;
     const q = String(r.q ?? "").trim();
-    const o = (r.o || []).map((x) => String(x ?? "").trim()).filter((x) => x !== "");
+    const rawO = (r.o || []).map((x) => String(x ?? "").trim());
+    const keep = rawO.map((x, j) => (x !== "" ? j : -1)).filter((j) => j >= 0);
+    const o = keep.map((j) => rawO[j]);
+    // 英文版（選填）：跟著中文選項的位置對齊
+    const qe = String(r.qe ?? "").trim();
+    const oe = keep.map((j) => String((r.oe || [])[j] ?? "").trim());
     const a = typeof r.a === "number" && r.rawIndex ? r.a : parseAnswer(r.a, o);
     let sec = Number(String(r.sec ?? "").trim() || defSec);
     if (!q) return errs.push(`第 ${n} 題：沒有題目文字`);
@@ -63,7 +68,10 @@ function normalize(list, defSec) {
     if (![1, 2, 3].includes(m)) return errs.push(`第 ${n} 題：倍數只能是 1、2、3（看到「${r.m}」）`);
     const v = valueIndex(r.v);
     if (v === -2) return errs.push(`第 ${n} 題：看不懂核心價值「${r.v}」（請填 速度／執行力／當責／持續學習）`);
-    out.push({ q, o, a, sec: Math.round(sec), m, v });
+    const item = { q, o, a, sec: Math.round(sec), m, v };
+    if (qe) item.qe = qe;
+    if (oe.some((x) => x)) item.oe = oe;
+    out.push(item);
   });
   return { questions: out, errors: errs };
 }
@@ -79,10 +87,13 @@ function parseQuestionFile(name, buf, defSec) {
     return normalize(list.map((r) => {
       const o = r.options || r.o || [];
       const ans = r.answer ?? r.a;
-      return { q: r.question ?? r.q, o, a: ans, rawIndex: typeof ans === "number", sec: r.seconds ?? r.sec, m: r.multiplier ?? r.m, v: r.value ?? r.v };
+      return { q: r.question ?? r.q, o, a: ans, rawIndex: typeof ans === "number", sec: r.seconds ?? r.sec, m: r.multiplier ?? r.m, v: r.value ?? r.v,
+        qe: r.question_en ?? r.qe, oe: r.options_en ?? r.oe };
     }), defSec);
   }
   let rows = parseCSV(text);
   if (rows.length && /題目|question/i.test(rows[0][0] || "")) rows = rows.slice(1);
-  return normalize(rows.map((c) => ({ q: c[0], o: [c[1], c[2], c[3], c[4]], a: c[5], sec: c[6], m: c[7], v: c[8] })), defSec);
+  // 第 10–14 欄（選填）：題目EN, 選項A_EN, 選項B_EN, 選項C_EN, 選項D_EN
+  return normalize(rows.map((c) => ({ q: c[0], o: [c[1], c[2], c[3], c[4]], a: c[5], sec: c[6], m: c[7], v: c[8],
+    qe: c[9], oe: [c[10], c[11], c[12], c[13]] })), defSec);
 }
