@@ -783,13 +783,45 @@
   }
 
   // ---------- 題目預告（含答案與解說，中英對照；選項是原檔順序，正式遊戲會打亂） ----------
-  function openPreview(qs) {
+  // 把角色圖先畫成一般圖片（剪影、局部、臉）：列印／存 PDF 時背景圖和濾鏡常常印不出來，一般圖片一定印得出來
+  async function previewPics() {
+    const imgs = await Promise.all(VALUES.map((v) => loadImg(v.mascot)));
+    const out = {};
+    const pct = (s) => s.split(" ").map((x) => parseFloat(x) / 100);
+    VALUES.forEach((v, i) => {
+      const im = imgs[i];
+      if (!im) return;
+      const W = im.naturalWidth, H = im.naturalHeight;
+      const draw = (cw, ch, sx, sy, sw, sh, sil) => {
+        const c = document.createElement("canvas"); c.width = cw; c.height = ch;
+        const g = c.getContext("2d");
+        g.drawImage(im, sx, sy, sw, sh, 0, 0, cw, ch);
+        if (sil) { g.globalCompositeOperation = "source-in"; g.fillStyle = "#000"; g.fillRect(0, 0, cw, ch); }
+        return c.toDataURL("image/png");
+      };
+      // 局部：和遊戲一樣放大 4.2 倍；臉：寬 1/2.2、高 0.8/2.2（5:4）
+      const [zx, zy] = pct(ZOOM_AT[v.key]), zf = 1 / 4.2;
+      const [hx, hy] = pct(HEAD_AT[v.key]), hw = 1 / 2.2, hh = 0.8 / 2.2;
+      out[i] = {
+        full: draw(W, H, 0, 0, W, H),
+        sil: draw(W, H, 0, 0, W, H, true),
+        zoom: draw(300, 300, zx * (1 - zf) * W, zy * (1 - zf) * H, zf * W, zf * H),
+        head: draw(250, 200, hx * (1 - hw) * W, hy * (1 - hh) * H, hw * W, hh * H),
+      };
+    });
+    return out;
+  }
+  async function openPreview(qs) {
+    // 新視窗要在按下按鈕時馬上開（否則會被當成彈出視窗擋掉），圖片畫好再寫入內容
+    const w = window.open("", "_blank");
+    if (!w) { toast("瀏覽器擋住了新視窗，請允許彈出視窗後再按一次"); return; }
+    w.document.write("<p style='font-family:sans-serif;padding:20px'>產生中… Loading…</p>");
+    const P = await previewPics();
     const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-    const abs = (v) => new URL(v.mascot, location.href).href;
     const title = txt(game ? game.tx : txRead("ts_"), "title");
     const note = $("#note").value.trim() || (game && game.note) || "";
     const real = qs.filter((q) => !q.w), nw = qs.length - real.length, k = pickCount();
-    const pic = (vi, s) => { const v = valueOf(vi); const pos = s === "zoom" ? ZOOM_AT[v.key] : s === "head" ? HEAD_AT[v.key] : ""; return `<div class="pic ${s}" style="background-image:url('${abs(v)}');${pos ? `background-position:${pos}` : ""}"></div>`; };
+    const pic = (vi, s) => (P[vi] ? `<img class="pic ${s}" src="${P[vi][s]}" alt="">` : "");
     let n = 0;
     const cards = qs.map((q) => {
       const v = valueOf(q.v);
@@ -819,9 +851,10 @@
       ul{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:1fr 1fr;gap:6px}ul li{background:#F6F8FC;border-radius:10px;padding:7px 10px;font-weight:700}
       li.ok{background:#E3F6EA;outline:2px solid #2B9348}.mark{color:#2B9348;font-weight:900}
       .picopts li{display:flex;flex-direction:column;align-items:center;text-align:center}
-      .pic{width:120px;height:120px;background-size:contain;background-repeat:no-repeat;background-position:center}
-      .pic.sil{filter:brightness(0)}.pic.zoom{background-size:420%;border-radius:12px;background-color:#fff;outline:2px solid #E3E7EF}
-      .pic.head{width:100px;height:80px;background-size:220%}
+      .pic{width:120px;height:120px;object-fit:contain;display:block}
+      .pic.zoom{border-radius:12px;background:#fff;outline:2px solid #E3E7EF}
+      .pic.head{width:100px;height:80px;object-fit:cover}
+      *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
       .imgs{display:flex;align-items:center;gap:14px;margin-top:10px}.arrow{font-size:1.6rem;color:#8A94A8}
       .ans{margin-top:10px;font-weight:900;color:#2B9348}.ex{margin-top:6px;background:#FFF7DD;border-radius:10px;padding:8px 12px;font-weight:700}
       .bar{position:sticky;top:0;background:#F3F6FB;padding:10px 0;display:flex;gap:10px;justify-content:flex-end}
@@ -834,10 +867,8 @@
         <p>共 ${real.length} 題${nw ? `（另有暖身 ${nw} 題）` : ""}${k ? `，當天隨機出其中 ${k} 題` : ""}。先把答案記起來，當天搶答更快！</p>
         <p>${real.length} questions${nw ? ` (+${nw} warm-up)` : ""}${k ? `; ${k} of them will be picked at random on the day` : ""}. Learn the answers now and be faster on the day!</p>
         <p style="opacity:.8;font-size:.9rem">※ 正式遊戲的選項順序會打亂，請記住「答案內容」，不要只記 A、B、C、D。<br>※ Options will be shuffled in the game, so remember the answer itself, not the letter.</p>
-        <div class="mascots">${VALUES.map((v) => `<img src="${abs(v)}" alt="${esc(v.animal)}">`).join("")}</div></header>
+        <div class="mascots">${VALUES.map((v, i) => (P[i] ? `<img src="${P[i].full}" alt="${esc(v.animal)}">` : "")).join("")}</div></header>
       ${cards}</div></body></html>`;
-    const w = window.open("", "_blank");
-    if (!w) { toast("瀏覽器擋住了新視窗，請允許彈出視窗後再按一次"); return; }
     w.document.open(); w.document.write(html); w.document.close();
   }
 
