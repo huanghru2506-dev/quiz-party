@@ -1,7 +1,7 @@
 // 玩家頁（中文／English 自動切換）
 (() => {
   const params = new URLSearchParams(location.search);
-  let conn = null, pin = "", mode = "solo", curQ = null, qTimer = null, readyTimer = null;
+  let conn = null, pin = "", mode = "solo", curQ = null, qTimer = null, readyTimer = null, fromLast = false;
   const tokKey = (p) => "qp_player_" + p;
   const app = $("#app");
 
@@ -16,6 +16,7 @@
   const L = {
     zh: {
       conn: "連線中斷，正在重新連線…", pinPh: "遊戲 PIN", join: "加入遊戲！", privacy: "只需要暱稱，不會收集任何個人資料", help: "❓ 怎麼玩？",
+      musicOn: "🎵 播放等待音樂", musicOff: "⏸ 停止音樂",
       connecting: "連線中…", joined: "你已加入！🎉", sent: "答案送出！", over: "遊戲結束！", back: "回到加入畫面",
       early: "💡 提前加入的話，可以先關掉網頁。<br>活動當天再打開同一個連結，就會自動回到遊戲。<br>換了手機或瀏覽器，輸入同一個暱稱即可。",
       langBtn: "🌐 English", teamPh: "桌號／隊名",
@@ -34,6 +35,7 @@
     },
     en: {
       conn: "Connection lost, reconnecting…", pinPh: "Game PIN", join: "Join!", privacy: "Only a nickname is needed. No personal data is collected.", help: "❓ How to play",
+      musicOn: "🎵 Play waiting music", musicOff: "⏸ Stop music",
       connecting: "Connecting…", joined: "You're in! 🎉", sent: "Answer sent!", over: "Game over!", back: "Back to the join page",
       early: "💡 Joined early? You can close this page now.<br>On the event day, open the same link and you'll be back in the game.<br>New phone or browser? Just enter the same nickname.",
       langBtn: "🌐 中文", teamPh: "Table no. / team name",
@@ -103,6 +105,7 @@
     document.querySelectorAll("[data-i18n-ph]").forEach((e) => (e.placeholder = T(e.dataset.i18nPh)));
     $("#btnLang").textContent = T("langBtn");
     $("#helpLink").href = "help.html" + (EN() ? "?lang=en" : "");
+    renderMusic();
   }
 
   // 切換語言：目前畫面立即換成另一種語言（不重播動畫、音效）
@@ -135,9 +138,18 @@
     Sound.enable(!Sound.isOn());
     try { localStorage.setItem("qp_snd", Sound.isOn() ? "1" : "0"); } catch {}
     renderSnd();
+    renderMusic();
     if (Sound.isOn()) Sound.play("correct");
   });
   renderSnd();
+  // 等待頁背景音樂：預設關閉，自己按才播；離開等待頁（遊戲開始）就自動停止
+  function renderMusic() { $("#btnMusic").textContent = T(Sound.isLooping() ? "musicOff" : "musicOn"); }
+  $("#btnMusic").addEventListener("click", () => {
+    if (Sound.isLooping()) Sound.stopLoop();
+    else { if (!Sound.isOn()) { Sound.enable(true); renderSnd(); } Sound.musicVolume(0.3); Sound.startLoop("lobby"); }
+    renderMusic();
+  });
+  window.onScreen = (id) => { if (id !== "sLobby" && Sound.isLooping()) Sound.stopLoop(); if (id === "sLobby") renderMusic(); };
   const buzz = (p) => { try { navigator.vibrate && navigator.vibrate(p); } catch {} };
 
   function setTheme(cls) { app.classList.remove("result-ok", "result-bad"); if (cls) app.classList.add(cls); }
@@ -183,6 +195,7 @@
         note = m.note || "";
         applyTx(m.tx);
         store(tokKey(pin), { tok: m.tok, name: m.name });
+        store("qp_last", pin); // 之後只打開網址（沒有 ?pin=）也能自動回到這場遊戲
         $("#hdrName").textContent = m.name;
         setScore(m.sc);
         history.replaceState(null, "", "?pin=" + pin);
@@ -228,6 +241,14 @@
     }
     if (FATAL.has(m.code)) {
       if (m.code !== "replaced") store(tokKey(pin), null);
+      // 沒帶 PIN、自動回到上次的遊戲，但那場已經不在了（例如上一季的）：直接顯示加入畫面，不顯示錯誤
+      if (fromLast && !gotHi && (m.code === "nopin" || m.code === "ended")) {
+        store("qp_last", null);
+        conn.close();
+        $("#pin").value = "";
+        show("sJoin");
+        return;
+      }
       stopTimers();
       setTheme();
       view.err = m;
@@ -426,7 +447,10 @@
   });
   $("#errBack").addEventListener("click", () => { if (conn) conn.close(); show("sJoin"); });
 
-  const urlPin = (params.get("pin") || "").replace(/\D/g, "").slice(0, 6);
+  // 網址有 ?pin= 就用它；沒有的話，用這支手機上次加入的遊戲（有記住身分才會自動回去）
+  const lastPin = (() => { const p = String(store("qp_last") || ""); return /^\d{6}$/.test(p) && store(tokKey(p)) ? p : ""; })();
+  const urlPin = (params.get("pin") || "").replace(/\D/g, "").slice(0, 6) || lastPin;
+  fromLast = !params.get("pin") && !!lastPin;
   if (urlPin) $("#pin").value = urlPin;
   applyStatic();
   applyTx({});

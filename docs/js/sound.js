@@ -118,5 +118,7 @@ const Sound = (() => {
       nextTime += stepDur; step++;
     }
   }
-  return { enable, isOn, play, startLoop, stopLoop, setTempo };
+  const isLooping = () => !!loop;
+  function musicVolume(v) { if (!ctx) init(); musicGain.gain.value = v; }
+  return { enable, isOn, play, startLoop, stopLoop, setTempo, isLooping, musicVolume };
 })();

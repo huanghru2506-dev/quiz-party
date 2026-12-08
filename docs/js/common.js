@@ -75,6 +75,7 @@ function el(tag, attrs = {}, ...kids) {
 }
 function show(id) {
   document.querySelectorAll("[data-screen]").forEach((s) => s.classList.toggle("hidden", s.id !== id));
+  if (typeof window.onScreen === "function") window.onScreen(id);
 }
 function toast(msg, ms = 2500) {
   const t = el("div", { class: "toast", text: msg });
