@@ -8,7 +8,7 @@ const LETTERS = ["A", "B", "C", "D"];
 const VALUES = [
   { key: "speed", name: "速度", en: "Speed", animal: "海豚", animalEn: "Dolphin", img: "speed", color: "#1C7ED6" },
   { key: "execution", name: "執行力", en: "Execution", animal: "鮭魚", animalEn: "Salmon", img: "execution", color: "#0B8A6E" },
-  { key: "ownership", name: "當責", en: "Ownership", animal: "企鵝", animalEn: "Penguin", img: "ownership", color: "#E08A00" },
+  { key: "ownership", name: "當責", en: "Accountability", animal: "企鵝", animalEn: "Penguin", img: "ownership", color: "#E08A00" },
   { key: "learning", name: "持續學習", en: "Continuous Learning", animal: "寄居蟹", animalEn: "Hermit Crab", img: "learning", color: "#E8590C" },
 ];
 VALUES.forEach((v) => (v.mascot = `img/mascot/${v.img}.png`));

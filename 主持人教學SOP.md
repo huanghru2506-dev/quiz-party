@@ -139,7 +139,7 @@
 - **同仁手機**：系統語言是中文就顯示中文，其他語言自動顯示英文。右上角「🌐」可以手動切換，手機會記住選擇。
 - **題目**：手機顯示同仁選擇的語言。CSV 沒有英文的題目，會顯示中文。
 - **大螢幕**：中文大字，下面一行小字英文。右上角「EN 字幕」可以開關。
-- **核心價值英文名稱**：目前是 Speed／Execution／Ownership／Continuous Learning（動物：Dolphin／Salmon／Penguin／Hermit Crab）。公司有正式譯名時，告訴我就能改。
+- **核心價值英文名稱**：目前是 Speed／Execution／Accountability／Continuous Learning（動物：Dolphin／Salmon／Penguin／Hermit Crab）。公司有正式譯名時，告訴我就能改。
 - **活動說明**（例如 12/18 慶生會）只有中文，英文手機也會顯示這段中文。
 
 ---
