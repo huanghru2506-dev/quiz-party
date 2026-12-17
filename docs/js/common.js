@@ -47,6 +47,7 @@ const TX_FIELDS = [
 // 題號：暖身題「暖身 1 / 2」；正式題從 1 開始重新編號
 // q 需要 i（0 起算）、n（總題數）、w（是否暖身）、nw（暖身題數）
 function qLabel(q, lang, withTotal = true) {
+  if (q.bx) return lang === "en" ? `🔥 Final chance ${q.bx}` : `🔥 翻身賽 ${q.bx}`; // 加碼題
   const nw = q.nw || 0, i = (q.i ?? q.qi) + 1;
   if (q.w) return lang === "en" ? `Warm-up ${i}${withTotal ? " / " + nw : ""}` : `暖身 ${i}${withTotal ? " / " + nw : ""}`;
   const k = i - nw, n = q.n - nw;

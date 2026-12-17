@@ -31,6 +31,7 @@
       multi: "☑ 複選題：選出所有正確答案", submit: "送出答案", pickOne: "請至少選一個", picture: "🖼 圖片題", ex: "💡 ",
       lucky: "🎉 你抽中加碼獎！請保留此畫面，依主持人說明領獎",
       part: "🎁 你獲得參加獎！謝謝參與，祝壽星生日快樂 🎂",
+      bonus2: "🔥 最後翻身賽！🔥",
       warm: "🤸 暖身題・不計分", warmGo: "🚀 暖身結束，正式開始！", warmOver: "🚀 暖身結束，下一題開始計分！", warmRank: "練習一下～正式題目才開始計分與排名",
     },
     en: {
@@ -50,6 +51,7 @@
       multi: "☑ Select ALL correct answers", submit: "Submit", pickOne: "Pick at least one", picture: "🖼 Picture question", ex: "💡 ",
       lucky: "🎉 You won a bonus prize! Keep this screen and follow the host's instructions to claim it",
       part: "🎁 You get a participation prize! Thanks for playing. Happy birthday to our birthday stars 🎂",
+      bonus2: "🔥 Final chance to come back! 🔥",
       warm: "🤸 Practice – no points", warmGo: "🚀 Warm-up over – now it counts!", warmOver: "🚀 Warm-up over – the next question counts!", warmRank: "Just practice – points and ranking start with the real questions",
     },
   };
@@ -201,7 +203,7 @@
         history.replaceState(null, "", "?pin=" + pin);
         if (m.ph === "q") { if (m.done) { curQ = m.q; answered(); } else showQuestion(m.q); }
         else if (m.ph === "rv") { if (m.rv) showResult(m.rv, m.nx); else waitScreen("waitNext"); }
-        else if (m.ph === "end") showFinal(m.fin);
+        else if (m.ph === "end") { showFinal(m.fin); if (m.sv) openSurvey(true); }
         else {
           $("#lobbyName").textContent = m.name;
           renderNote();
@@ -222,6 +224,7 @@
       case "lucky":
         if (view.f) { view.f.lk = 1; view.f.pr = "bonus"; showFinal(view.f); buzz([80, 50, 80, 50, 200]); Sound.play("correct"); }
         break;
+      case "sv": openSurvey(); break;
       case "tx":
         note = m.note || "";
         applyTx(m.tx);
@@ -272,6 +275,7 @@
     $("#rdNo").textContent = qLabel(q, lang);
     $("#rdValue").textContent = v ? vName(v) : hideValue(q) ? T("picture") : T("ready");
     const mb = $("#rdMult"); mb.innerHTML = "";
+    if (q.bx) mb.append(el("div", { class: "bonus-title", text: T("bonus2") }));
     if (q.mu) mb.append(el("div", { class: "pill", style: "margin-bottom:8px", text: T("multi") }));
     if (q.w) mb.append(el("span", { class: "mbanner warm", text: T("warm") }));
     else if (q.nw && q.i === q.nw) mb.append(el("div", { class: "pill", style: "margin-bottom:8px", text: T("warmGo") }));
@@ -283,7 +287,8 @@
     if (v) { pic.style.backgroundImage = `url("${v.mascot}")`; pic.classList.remove("hidden"); }
     else pic.classList.add("hidden");
     renderReadyText(q);
-    if (q.m > 1) buzz([80, 50, 80]);
+    if (q.bx) buzz([100, 60, 100, 60, 250]);
+    else if (q.m > 1) buzz([80, 50, 80]);
     show("sReady");
     replay("#rdNo");
     let last = null;
@@ -411,7 +416,7 @@
     show("sResult");
     if (quiet) return;
     replay("#rEmoji"); replay("#rPts");
-    if (r.ok) { Confetti.burst({ count: 80 }); Sound.play("correct"); buzz([40, 30, 40]); }
+    if (r.ok) { Confetti.burst({ count: 80 }); Sound.play(r.st >= 3 ? "star" : "correct"); buzz([40, 30, 40]); }
     else { Sound.play("wrong"); buzz(200); }
   }
 
@@ -432,6 +437,24 @@
     if (quiet) return;
     if (win || f.lk) Confetti.rain(4); else Confetti.burst({ count: 60 });
   }
+
+  // ---------- 滿意度問卷（主持人頒獎後開啟；自動帶入加入時的名稱） ----------
+  let svOn = false;
+  function openSurvey(reconnect) {
+    if (!window.surveyUrl("")) return;
+    $("#fSurvey").classList.remove("hidden");
+    // 重新連線時，如果先前已自己關掉問卷就不再跳出
+    if (reconnect && store("qp_svx_" + pin)) return;
+    if (svOn) return;
+    svOn = true;
+    const fr = $("#svFrame");
+    if (!fr.src) fr.src = window.surveyUrl(myName, true);
+    $("#svLink").href = window.surveyUrl(myName, false);
+    $("#svBox").classList.remove("hidden");
+    if (!reconnect) buzz([60, 40, 60]);
+  }
+  $("#fSurvey").addEventListener("click", () => { store("qp_svx_" + pin, null); openSurvey(); });
+  $("#svClose").addEventListener("click", () => { svOn = false; $("#svBox").classList.add("hidden"); store("qp_svx_" + pin, 1); });
 
   // ---------- 加入 ----------
   $("#joinForm").addEventListener("submit", (e) => {

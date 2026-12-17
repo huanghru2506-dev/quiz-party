@@ -45,12 +45,20 @@
   $("#btnSound").addEventListener("click", () => {
     Sound.enable(!Sound.isOn());
     renderSoundBtn();
-    if (Sound.isOn()) musicFor(screen);
+    if (Sound.isOn()) musicFor(screen, true);
   });
-  function musicFor(s) {
-    if (s === "sLobby") Sound.startLoop("lobby");
-    else if (s === "sQuestion" && !$("#ready").classList.contains("hidden")) Sound.stopLoop();
-    else if (s === "sQuestion") Sound.startLoop("think");
+  // 作答音樂：暖身 = 威廉泰爾（一般版）、正式題 = 威廉泰爾（緊張快速版）、翻身賽 = 命運（緊張快速版）
+  const thinkFor = (q) => (q.bx ? "fatefast" : "tell");
+  let thinkLoop = "tell"; // 這題的作答音樂
+  let finAnim = false; // 頒獎台正在依序揭曉：先安靜，留給鼓聲
+  // 等待音樂：加入畫面正常音量；公布答案後、頒獎後小聲一點，不干擾主持人講話
+  const waitMusic = () => { Sound.setTense(0); Sound.startLoop("lobby", { vol: 0.6, fadeIn: 0.8 }); };
+  function musicFor(s, toggled) {
+    if (s === "sLobby") { Sound.setTense(0); Sound.startLoop("lobby"); }
+    else if (s === "sQuestion" && !$("#ready").classList.contains("hidden")) Sound.stopLoop(1);
+    else if (s === "sQuestion") Sound.startLoop(thinkLoop);
+    else if (s === "sReveal" && toggled) waitMusic();
+    else if (["sFinal", "sWinners", "sLucky", "sSurvey"].includes(s) && !finAnim) { if (!Sound.isLooping()) waitMusic(); }
     else Sound.stopLoop();
   }
   function go(s) { screen = s; show(s); musicFor(s); }
@@ -141,7 +149,7 @@
     if (res.questions.length) {
       const t = el("table", {}, el("tr", {}, ...["#", "核心價值", "題目", "選項", "秒", "倍數"].map((h) => el("th", { text: h }))));
       let noEn = 0;
-      const nw = res.questions.filter((q) => q.w).length;
+      const nw = res.questions.filter((q) => q.w).length, nb = res.questions.filter((q) => q.bx).length;
       res.questions.forEach((q, i) => {
         const opts = el("td");
         q.o.forEach((o, j) => {
@@ -150,15 +158,15 @@
         });
         if (!q.qe) noEn++;
         const v = valueOf(q.v);
-        const kind = [q.req ? "📌 必出" : "", Array.isArray(q.a) ? "☑ 複選" : "", q.oi ? "🖼 選項圖" : q.im ? `🖼 ${valueOf(q.im.v).animal}${IMG_LABEL[q.im.s]}` : ""].filter(Boolean).join("　");
-        t.append(el("tr", {}, el("td", { text: q.w ? "暖" + (i + 1) : i + 1 - nw }), el("td", {}, v ? mascotImg(v, "mini") : null, v ? " " + v.name : "—"),
+        const kind = [q.bx ? "🔥 加碼題（由主持人決定要不要開）" : "", q.req ? "📌 必出" : "", Array.isArray(q.a) ? "☑ 複選" : "", q.oi ? "🖼 選項圖" : q.im ? `🖼 ${valueOf(q.im.v).animal}${IMG_LABEL[q.im.s]}` : ""].filter(Boolean).join("　");
+        t.append(el("tr", {}, el("td", { text: q.w ? "暖" + (i + 1) : q.bx ? "🔥" : i + 1 - nw }), el("td", {}, v ? mascotImg(v, "mini") : null, v ? " " + v.name : "—"),
           el("td", {}, kind ? el("div", { style: "font-weight:800;color:var(--navy)", text: kind }) : null, q.q,
             q.qe ? el("div", { class: "muted", style: "font-size:.85em", text: "EN: " + q.qe }) : el("div", { class: "err", style: "font-size:.85em", text: "（沒有英文，英文手機會顯示中文）" }),
             q.ex ? el("div", { style: "font-size:.85em;color:#8A5A00", text: "💡 " + q.ex }) : null), opts,
           el("td", { text: q.sec }), el("td", { class: q.m > 1 ? "x2" : "", text: q.w ? "暖身・不計分" : "×" + q.m })));
       });
-      const real = res.questions.length - nw;
-      const head = (nw ? `🤸 暖身題 ${nw} 題（不計分）＋ ` : "") + `正式題 ${real} 題　` + (noEn ? `⚠ 有 ${noEn} 題沒有英文翻譯` : "✔ 每一題都有英文翻譯");
+      const real = res.questions.length - nw - nb;
+      const head = (nw ? `🤸 暖身題 ${nw} 題（不計分）＋ ` : "") + `正式題 ${real} 題` + (nb ? ` ＋ 🔥 加碼題 ${nb} 題` : "") + "　" + (noEn ? `⚠ 有 ${noEn} 題沒有英文翻譯` : "✔ 每一題都有英文翻譯");
       box.append(el("div", { class: "muted", style: "font-weight:800;margin-bottom:6px", text: head }), t);
       $("#pick").max = Math.max(1, real - 1);
       $("#pick").placeholder = `全部（${real} 題）`;
@@ -170,15 +178,15 @@
   // 隨機抽題的題數（空白或超過題庫 = 全部）
   function pickCount() {
     const n = Math.round(Number($("#pick").value) || 0);
-    const real = questions ? questions.filter((q) => !q.w).length : 0;
+    const real = questions ? questions.filter((q) => !q.w && !q.bx).length : 0;
     return n > 0 && n < real ? n : 0;
   }
   function renderCreateBtn() {
     $("#btnCreate").disabled = !questions;
     if (!questions) { $("#btnCreate").textContent = "建立遊戲"; return; }
-    const nw = questions.filter((q) => q.w).length, real = questions.length - nw, k = pickCount();
+    const nw = questions.filter((q) => q.w).length, nb = questions.filter((q) => q.bx).length, real = questions.length - nw - nb, k = pickCount();
     const must = questions.filter((q) => q.req).length;
-    $("#btnCreate").textContent = `建立遊戲（${nw ? `暖身 ${nw} ＋ ` : ""}${k ? `從 ${real} 題抽 ${Math.max(k, must)} 題${must ? `，含必出 ${must} 題` : ""}` : `${real} 題`}）`;
+    $("#btnCreate").textContent = `建立遊戲（${nw ? `暖身 ${nw} ＋ ` : ""}${k ? `從 ${real} 題抽 ${Math.max(k, must)} 題${must ? `，含必出 ${must} 題` : ""}` : `${real} 題`}${nb ? ` ＋ 加碼 ${nb}` : ""}）`;
     $("#pickWarn").textContent = k && must > k ? `⚠ 必出的題目有 ${must} 題，比抽題數 ${k} 多，會出全部 ${must} 題必出題` : k && must ? `📌 必出 ${must} 題一定會出，其餘 ${k - must} 題從另外 ${real - must} 題隨機抽` : "";
   }
   $("#pick").addEventListener("input", renderCreateBtn);
@@ -284,7 +292,7 @@
         $("#btnEnd").classList.toggle("hidden", m.ph === "end" || m.ph === "lobby");
         game.set = m.set || {};
         lucky = m.lucky;
-        if (m.qs) $("#prepMsg").textContent = `目前題目：${countText(m.qs, m.nw)}｜速度影響 ${game.set.sw}%｜得獎前 ${game.set.pz} 名｜加碼獎 ${game.set.ld} 位`;
+        if (m.qs) $("#prepMsg").textContent = `目前題目：${countText(m.qs, m.nw)}${m.nb ? " ★" + m.nb : ""}｜速度影響 ${game.set.sw}%｜得獎前 ${game.set.pz} 名｜加碼獎 ${game.set.ld} 位`;
         players.clear();
         m.players.forEach((p) => players.set(p.id, p.n));
         nx = m.nx;
@@ -319,6 +327,7 @@
         break;
       case "export": downloadCsv(m.pin, m.rows); break;
       case "lucky": lucky = m.lucky; showLucky(m.anim, m.pool); break;
+      case "sv": showSurvey(); break;
       case "err":
         toast(m.msg, 5000);
         if (m.code === "auth" || m.code === "nopin" || m.code === "ended") {
@@ -402,7 +411,7 @@
     if (!confirm(`要把題目換成「${f.name}」（${res.questions.length} 題）嗎？PIN 和 QR code 不變。`)) return;
     try {
       const d = await api(`/api/games/${game.pin}/questions`, { questions: res.questions });
-      $("#prepMsg").textContent = `✔ 題目已更新：${countText(d.n, d.nw)}`;
+      $("#prepMsg").textContent = `✔ 題目已更新：${countText(d.n, d.nw)}${d.nb ? " ★" + d.nb : ""}`;
       toast("題目已更新");
     } catch (err) { $("#prepMsg").textContent = "⚠ " + err.message; }
   });
@@ -453,6 +462,22 @@
   }
   function kick(id, name) {
     if (confirm(`要把「${name}」移出遊戲嗎？`)) conn.send({ t: "kick", id });
+  }
+
+  // ---------- 翻身賽（加碼題）：正式題出完後，主持人看氣氛決定要不要開 ----------
+  let bonusPending = false;
+  function renderBonus(rv) {
+    const box = $("#bonusBox");
+    box.innerHTML = "";
+    bonusPending = !!(rv.last && rv.nb);
+    box.classList.toggle("hidden", !bonusPending);
+    if (!bonusPending) return;
+    let mult = rv.nbm || 1;
+    const btns = [1, 2, 3].map((k) => el("button", { class: "mb" + (k === mult ? " on" : ""), type: "button", text: "×" + k, onclick: () => {
+      mult = k; btns.forEach((b, i) => b.classList.toggle("on", i + 1 === k)); } }));
+    box.append(el("span", { class: "lab", text: rv.bx ? "🔥 還要再拚一題嗎？" : "🔥 要不要來一場最後翻身賽？" }), ...btns,
+      el("button", { class: "btn bonus-go", type: "button", id: "btnBonus", text: rv.bx ? "再拚一題！🔥" : "開始翻身賽！🔥", onclick: () => {
+        if (!conn.send({ t: "bonus", m: mult })) toast("連線中斷，請稍候再試"); } }));
   }
 
   // ---------- 下一題倍數（可手動或隨機） ----------
@@ -533,6 +558,8 @@
 
   function showQuestion(q, ac) {
     clearInterval(qTimer); clearInterval(readyTimer);
+    thinkLoop = thinkFor(q);
+    Sound.setTense(q.w ? 0 : 2);
     // 圖片題：背景不放角色（牌子上的字會洩漏答案）
     if (hideValue(q)) setBg("plain"); else bgForValue(q.v);
     $("#qNo").textContent = qLabel(q, "zh");
@@ -559,6 +586,7 @@
       const pic = el("div", { class: "pic" }); pic.style.backgroundImage = `url("${v.mascot}")`;
       vb.append(pic, el("span", {}, v.name, enSub(v.en, "en-in")));
     } else if (hideValue(q)) vb.append(el("span", {}, "🖼 圖片題", enSub("Picture question", "en-in")));
+    if (q.bx) vb.prepend(el("div", { class: "bonus-title" }, "🔥 最後翻身賽！🔥", enSub("Final chance to come back!")));
     if (q.mu) vb.append(el("span", { class: "mtag", style: "font-size:1.6rem" }, "☑ 複選題", enSub("Select all that apply", "en-in")));
     const mb = $("#rdMult"); mb.innerHTML = "";
     if (q.w) mb.append(el("span", { class: "mbanner warm" }, "🤸 暖身題・不計分", enSub("Practice – no points", "en-in")));
@@ -566,8 +594,8 @@
     if (!q.w && q.m > 1) mb.append(el("span", { class: "mbanner", text: `⚡ ×${q.m} ${q.m === 2 ? "雙倍" : "三倍"}分數 ⚡` }));
     $("#ready").classList.remove("hidden");
     ["#rdNo", "#rdValue", "#rdMult"].forEach((s) => { const e = $(s); e.classList.remove("pop"); void e.offsetWidth; e.classList.add("pop"); });
-    Sound.stopLoop();
-    Sound.play(q.m > 1 ? "multiplier" : "whoosh");
+    Sound.stopLoop(1);
+    Sound.play(q.bx ? "powerup" : q.m > 1 ? "multiplier" : "whoosh");
     let last = null;
     const tick = () => {
       const left = q.lead - (performance.now() - t0);
@@ -594,7 +622,10 @@
     const endAt = t0 + q.rem, total = q.sec * 1000;
     const ring = $("#ring"), arc = $("#ringArc");
     let last = null;
-    Sound.setTempo(1);
+    // 音樂速度：正式題和翻身賽一開始就比較快，剩一半時間再加速；最後 5 秒一秒比一秒快
+    const base = q.w ? 1 : 1.2, hot = !q.w;
+    let hurried = false;
+    Sound.setTempo(base);
     const tick = () => {
       const left = Math.max(0, endAt - performance.now());
       const s = Math.ceil(left / 1000);
@@ -605,7 +636,10 @@
         const urgent = s <= 5 && s > 0;
         ring.classList.toggle("urgent", urgent);
         arc.style.stroke = urgent ? "#E60A14" : "#FFC233";
-        if (urgent) { Sound.play("tickUrgent"); Sound.setTempo(1.35); }
+        const mark = hot ? Math.max(6, Math.ceil(q.sec / 2)) : 5; // 幾秒時響「快沒時間了」
+        if (s > 0 && s <= mark && !hurried) { hurried = true; Sound.play("hurry"); }
+        if (urgent) { Sound.play("tickUrgent"); Sound.setTempo(base * (1.3 + (5 - s) * 0.08)); }
+        else if (s > 0 && s <= mark) Sound.setTempo(base * 1.2);
         if (s === 0) { Sound.stopLoop(); Sound.play("timeUp"); }
       }
       if (left <= 0) clearInterval(qTimer);
@@ -615,6 +649,7 @@
   }
 
   // ---------- 公布答案 ----------
+  let crowdTimer = null;
   function showReveal(rv) {
     clearInterval(qTimer); clearInterval(readyTimer);
     $("#ready").classList.add("hidden");
@@ -640,8 +675,20 @@
     renderBoard($("#top5"), rv.top, 0);
     if (rv.w) { const ol = $("#top5"); ol.innerHTML = ""; ol.append(el("li", {}, el("span", { class: "nm muted", text: "🤸 暖身題不計分，排行榜從正式題開始" }))); }
     renderMult();
+    renderBonus(rv);
     go("sReveal");
     Sound.play("reveal");
+    // 依全場答對率加一個音效：八成以上 → 哈利路亞；一半以上 → 過關音效；兩成以上 → 命運；更少 → 送葬進行曲（複選題看不出答對人數，不播）
+    clearTimeout(crowdTimer);
+    const answered = rv.cnt.reduce((a, b) => a + b, 0);
+    const right = !rv.mu && answered ? rv.cnt[rv.a] / answered : null;
+    crowdTimer = setTimeout(() => {
+      if (screen !== "sReveal") return;
+      Sound.setTense(0);
+      if (right === null) return waitMusic();
+      if (right >= 0.5 && right < 0.8) { Sound.play("star"); crowdTimer = setTimeout(() => { if (screen === "sReveal") waitMusic(); }, 1300); }
+      else Sound.startLoop(right >= 0.8 ? "hallelujah" : right >= 0.2 ? "fate" : "funeral", { then: "lobby", thenVol: 0.6 }); // 播完自動接等待音樂
+    }, 1100);
     Confetti.burst({ count: 70, x: 0.3, y: 0.55 });
   }
 
@@ -681,7 +728,7 @@
     $("#btnMore").textContent = `🎁 得獎名單 第 6–${5 + more} 名 ▶`;
     $("#btnMore").classList.toggle("hidden", !more);
     renderLuckyBtns();
-    go("sFinal");
+    finAnim = animate; go("sFinal"); finAnim = false;
     const showStep = (idx) => { const s = steps[idx]; if (s) { s.classList.remove("hide"); s.classList.add("pop"); } };
     if (!animate) { renderBoard($("#rest"), fin.top.slice(3), 3); Confetti.rain(2); return; }
     let t = 600;
@@ -694,7 +741,7 @@
     finTimers.push(setTimeout(() => Sound.play("drumroll", 2.5), t));
     finTimers.push(setTimeout(() => {
       showStep(0);
-      Sound.play("fanfare");
+      Sound.play("reveal"); Sound.setTense(0); Sound.startLoop("award", { then: "lobby", thenVol: 0.6 }); // 頒獎樂 → 生日快樂歌
       Confetti.rain(5);
       renderBoard($("#rest"), fin.top.slice(3), 3);
     }, t + 2500));
@@ -764,6 +811,24 @@
       t += 1900;
     });
     luckyTimers.push(setTimeout(() => { Sound.play("fanfare"); Confetti.rain(3); }, t));
+  }
+
+  // ---------- 滿意度問卷：大螢幕顯示 QR code，同仁手機同時自動跳出問卷 ----------
+  function askSurvey() {
+    if (!window.surveyUrl("")) { toast("問卷網址還沒設定（js/config.js 的 SURVEY）", 5000); return; }
+    if (!conn || !conn.send({ t: "survey" })) toast("連線中斷，請稍候再試");
+  }
+  function showSurvey() {
+    const url = window.surveyUrl("");
+    if (!url) return;
+    luckyTimers.forEach(clearTimeout); luckyTimers = [];
+    finTimers.forEach(clearTimeout); finTimers = [];
+    document.querySelectorAll("#podium .step.hide").forEach((s) => s.classList.remove("hide"));
+    const box = $("#svQr");
+    box.innerHTML = "";
+    if (window.QRCode) new QRCode(box, { text: url, width: 380, height: 380, colorDark: "#15213A", colorLight: "#ffffff", correctLevel: QRCode.CorrectLevel.M });
+    else box.textContent = url;
+    go("sSurvey");
   }
 
   // ---------- 下載完整排名（Excel .xlsx，分頁：全部排名／得獎名次／加碼獎／參加獎） ----------
@@ -867,7 +932,8 @@
     });
     return out;
   }
-  async function openPreview(qs) {
+  async function openPreview(all) {
+    const qs = all.filter((q) => !q.bx); // 加碼題是驚喜，不放進題目預告
     // 新視窗要在按下按鈕時馬上開（否則會被當成彈出視窗擋掉），圖片畫好再寫入內容
     const w = window.open("", "_blank");
     if (!w) { toast("瀏覽器擋住了新視窗，請允許彈出視窗後再按一次"); return; }
@@ -933,11 +999,16 @@
   $("#btnBack").addEventListener("click", () => go("sFinal"));
   $("#lkBack").addEventListener("click", () => { luckyTimers.forEach(clearTimeout); luckyTimers = []; lastFin && (lastFin.more || []).length ? showWinners() : go("sFinal"); });
   ["#btnLucky", "#btnLucky2"].forEach((s) => $(s).addEventListener("click", askLucky));
-  ["#btnExport", "#btnExport2", "#btnExport3", "#btnExport4"].forEach((s) => $(s).addEventListener("click", requestExport));
+  ["#btnExport", "#btnExport2", "#btnExport3", "#btnExport4", "#btnExport5"].forEach((s) => $(s).addEventListener("click", requestExport));
+  ["#btnSurvey", "#btnSurvey2", "#btnSurvey3"].forEach((s) => $(s).addEventListener("click", askSurvey));
+  $("#svBack").addEventListener("click", () => go("sFinal"));
   $("#btnPreview").addEventListener("click", () => questions && openPreview(questions));
   $("#btnStart").addEventListener("click", () => conn.send({ t: "start" }));
   $("#btnReveal").addEventListener("click", () => conn.send({ t: "reveal" }));
-  $("#btnNext").addEventListener("click", () => conn.send({ t: "next" }));
+  $("#btnNext").addEventListener("click", () => {
+    if (bonusPending && !confirm("確定要直接看最終結果嗎？\n公布名次後，就不能再開翻身賽了。")) return;
+    conn.send({ t: "next" });
+  });
   $("#btnEnd").addEventListener("click", () => { if (confirm("確定要結束遊戲並公布名次嗎？")) conn.send({ t: "end" }); });
   $("#btnReplay").addEventListener("click", () => lastFin && showFinal(lastFin, true));
   $("#btnNew").addEventListener("click", () => { if (conn) conn.close(); location.reload(); });
@@ -952,6 +1023,7 @@
     if (!$("#ready").classList.contains("hidden")) return;
     if (screen === "sLobby" && players.size) conn.send({ t: "start" });
     else if (screen === "sQuestion") conn.send({ t: "reveal" });
+    else if (screen === "sReveal" && bonusPending) toast("請用滑鼠選擇「翻身賽」或「看最終結果」"); // 避免簡報筆誤按就結束
     else if (screen === "sReveal") conn.send({ t: "next" });
   });
 

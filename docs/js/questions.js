@@ -117,9 +117,14 @@ function normalize(list, defSec) {
     // 必出：Y／是／1／V／✔ → 隨機抽題時一定入選
     const req = r.req === true || /^(y|yes|是|1|v|✔|✓|o|必出|true)$/i.test(String(r.req ?? "").trim());
     if (req && !item.w) item.req = true;
+    // 加碼題（翻身賽）：「必出」欄填「加碼」；要放在最後面
+    const bx = r.bx === true || /^(加碼|翻身|翻身賽|bonus)$/i.test(String(r.req ?? "").trim());
+    if (bx && item.w) return errs.push(`第 ${n} 題：暖身題不能同時是加碼題`);
+    if (bx) item.bx = true;
+    else if (out.some((x) => x.bx)) return errs.push(`第 ${n} 題：加碼題要放在所有題目的最後面`);
     out.push(item);
   });
-  if (!errs.length && out.length && out.every((x) => x.w)) errs.push("除了暖身題（倍數 0），至少還要有 1 題正式題目");
+  if (!errs.length && out.length && out.every((x) => x.w || x.bx)) errs.push("除了暖身題（倍數 0）和加碼題，至少還要有 1 題正式題目");
   return { questions: out, errors: errs };
 }
 
@@ -136,7 +141,7 @@ function parseQuestionFile(name, buf, defSec) {
       const ans = r.answer ?? r.a;
       const raw = typeof ans === "number" || (Array.isArray(ans) && ans.every((x) => typeof x === "number"));
       return { q: r.question ?? r.q, o, a: ans, rawIndex: raw, sec: r.seconds ?? r.sec, m: r.warmup || r.w ? 0 : r.multiplier ?? r.m, v: r.value ?? r.v,
-        qe: r.question_en ?? r.qe, oe: r.options_en ?? r.oe, img: r.image ?? r.img, ex: r.explain ?? r.ex, exe: r.explain_en ?? r.exe, req: r.required ?? r.req };
+        qe: r.question_en ?? r.qe, oe: r.options_en ?? r.oe, img: r.image ?? r.img, ex: r.explain ?? r.ex, exe: r.explain_en ?? r.exe, req: r.required ?? r.req, bx: r.bonus ?? r.bx };
     }), defSec);
   }
   let rows = parseCSV(text);
