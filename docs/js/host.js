@@ -3,6 +3,8 @@
   let questions = null, conn = null, game = null; // game = { pin, hostKey, mode }
   const players = new Map(); // id -> name
   let screen = "sSetup", nx = null, lastFin = null, lucky = null;
+  let bdTimer = null, przTimers = [], przPrev = "sLobby", partShown = false;
+  const BDAY_MUSIC = "bdayxmas"; // 活動前慶生的背景音樂：生日快樂 × 聖誕鈴聲 融合版（使用者 12/17 選定；bdayparty = 原創派對曲備選）
   const HOST_KEY = "qp_host";
   // ---------- 背景：核心價值角色 ----------
   // 有標核心價值的題目：該角色大圖 + 該價值的顏色；其他畫面：四隻角色一起出場
@@ -58,10 +60,17 @@
     else if (s === "sQuestion" && !$("#ready").classList.contains("hidden")) Sound.stopLoop(1);
     else if (s === "sQuestion") Sound.startLoop(thinkLoop);
     else if (s === "sReveal" && toggled) waitMusic();
-    else if (["sFinal", "sWinners", "sLucky", "sSurvey"].includes(s) && !finAnim) { if (!Sound.isLooping()) waitMusic(); }
+    else if (s === "sBday") { Sound.setTense(0); Sound.startLoop(BDAY_MUSIC, { fadeIn: 0.8 }); }
+    else if (s === "sPrize") { if (!Sound.isLooping()) waitMusic(); } // 公布獎項：音樂照原本的繼續播
+    else if (["sFinal", "sWinners", "sLucky", "sSurvey", "sPart"].includes(s) && !finAnim) { if (!Sound.isLooping()) waitMusic(); }
     else Sound.stopLoop();
   }
-  function go(s) { screen = s; show(s); musicFor(s); }
+  function go(s) {
+    if (s !== "sBday") clearInterval(bdTimer);
+    if (s !== "sPrize") { przTimers.forEach(clearTimeout); przTimers = []; }
+    if (s !== "sReveal" && typeof rvTimers !== "undefined") { rvTimers.forEach(clearTimeout); rvTimers = []; $("#kingBanner").classList.add("hidden"); }
+    screen = s; show(s); musicFor(s);
+  }
 
   // ---------- 顯示文字 ----------
   // 每一欄：中文 + 英文（英文給手機切到 English 的同仁看；頒獎台只在大螢幕，沒有英文欄）
@@ -292,6 +301,7 @@
         $("#btnEnd").classList.toggle("hidden", m.ph === "end" || m.ph === "lobby");
         game.set = m.set || {};
         lucky = m.lucky;
+        partShown = !!m.pt;
         if (m.qs) $("#prepMsg").textContent = `目前題目：${countText(m.qs, m.nw)}${m.nb ? " ★" + m.nb : ""}｜速度影響 ${game.set.sw}%｜得獎前 ${game.set.pz} 名｜加碼獎 ${game.set.ld} 位`;
         players.clear();
         m.players.forEach((p) => players.set(p.id, p.n));
@@ -300,7 +310,7 @@
         renderLobbyInfo();
         renderMult();
         if (m.ph === "question") showQuestion(m.q, m.ac);
-        else if (m.ph === "reveal") showReveal(m.rv);
+        else if (m.ph === "reveal") showReveal(m.rv, true);
         else if (m.ph === "end") showFinal(m.fin, false);
         else { cycleBg(true); go("sLobby"); }
         break;
@@ -328,6 +338,7 @@
       case "export": downloadCsv(m.pin, m.rows); break;
       case "lucky": lucky = m.lucky; showLucky(m.anim, m.pool); break;
       case "sv": showSurvey(); break;
+      case "part": partShown = true; renderPartBtns(); showPart(m.n, m.anim); break;
       case "err":
         toast(m.msg, 5000);
         if (m.code === "auth" || m.code === "nopin" || m.code === "ended") {
@@ -353,7 +364,8 @@
   function roundRect(g, x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
   async function makePoster() {
     if (!window.QRCode) { toast("QR code 元件載入失敗，請重新整理"); return; }
-    const W = 1080, H = 1560, url = playerUrl();
+    const prz = prizeRows(), PY = 1395, PH = 92 + prz.length * 58 + 18; // 獎項卡（不含參加獎：最後才公布）
+    const W = 1080, H = PY + PH + 220, url = playerUrl();
     const c = document.createElement("canvas"); c.width = W; c.height = H;
     const g = c.getContext("2d");
     const grad = g.createLinearGradient(0, 0, W, H); grad.addColorStop(0, "#283A5A"); grad.addColorStop(0.6, "#3B2C6B"); grad.addColorStop(1, "#8A1630");
@@ -374,15 +386,32 @@
     g.fillStyle = "#E60A14"; g.font = font(130); g.fillText(game.pin, W / 2, 1160);
     g.fillStyle = "#fff"; g.font = font(44, 800);
     g.fillText("📱 掃描 → 輸入【工號＋名稱】→ 等待開始", W / 2, 1268);
-    g.font = font(32, 700); g.fillStyle = "rgba(255,255,255,.92)";
-    g.fillText("Scan → enter [Employee ID + name] → wait to start  (English: auto / 🌐 button)", W / 2, 1316);
+    g.fillStyle = "rgba(255,255,255,.92)";
+    const enLine = "Scan → enter [Employee ID + name] → wait to start  (English: auto / 🌐 button)";
+    let fs = 32; g.font = font(fs, 700); while (g.measureText(enLine).width > W - 80 && fs > 20) { fs--; g.font = font(fs, 700); } // 太長就縮小字，不要被切掉
+    g.fillText(enLine, W / 2, 1316);
     g.font = font(28, 600); g.fillStyle = "rgba(255,255,255,.75)";
     g.fillText(url.host + url.pathname.replace(/index\.html$/, ""), W / 2, 1358);
+    // 獎項卡
+    g.fillStyle = "#fff"; roundRect(g, 110, PY, 860, PH, 36); g.fill();
+    g.textAlign = "center"; g.fillStyle = "#C0392B"; g.font = font(50); g.fillText("🏆 獎項（禮券）", W / 2, PY + 64);
+    g.fillStyle = "#8A94A8"; g.font = font(26, 700); g.fillText("Prizes (gift vouchers)", W / 2, PY + 96);
+    const pz = (game.set && game.set.pz) || PRIZES.restTo;
+    prz.forEach((r, i) => {
+      const y = PY + 150 + i * 58, en = i < PRIZES.top.length ? `#${i + 1}` : r.label.includes("加碼") ? "Lucky draw" : `#${PRIZES.top.length + 1}–${pz}`;
+      if (r.big) { g.fillStyle = "#FFF4D6"; roundRect(g, 140, y - 42, 800, 56, 16); g.fill(); }
+      g.textAlign = "left"; g.fillStyle = r.big ? "#C0392B" : "#15213A"; g.font = font(r.big ? 42 : 38);
+      g.fillText(r.label.trim(), 170, y); const lw = g.measureText(r.label.trim()).width;
+      g.fillStyle = "#8A94A8"; g.font = font(24, 700); g.fillText(en, 170 + lw + 14, y);
+      g.textAlign = "right"; g.fillStyle = r.big ? "#C0392B" : "#283A5A"; g.font = font(r.big ? 44 : 40);
+      g.fillText(`${r.each ? "各 " : ""}${money(r.amt)} 元`, 910, y);
+    });
+    g.textAlign = "center";
     // 四個核心價值角色（牌子上已有名稱）
     const imgs = await Promise.all(VALUES.map((v) => loadImg(v.mascot)));
     VALUES.forEach((v, i) => {
       const cx = 165 + i * 250, sz = 180;
-      if (imgs[i]) g.drawImage(imgs[i], cx - sz / 2, 1374, sz, sz);
+      if (imgs[i]) g.drawImage(imgs[i], cx - sz / 2, PY + PH + 20, sz, sz);
     });
     const a = document.createElement("a");
     a.download = `${title.replace(/[\\/:*?"<>|\s]/g, "")}_PIN${game.pin}.png`;
@@ -431,6 +460,14 @@
     qr.innerHTML = "";
     if (window.QRCode) new QRCode(qr, { text: url.href, width: 260, height: 260, colorDark: "#15213A", colorLight: "#ffffff", correctLevel: QRCode.CorrectLevel.M });
     else qr.textContent = "（QR code 載入失敗，請用上面的網址）";
+    renderPrizeBox($("#lobbyPrizes"));
+    renderPrizeBox($("#bdPrizes"));
+    // 慶生頁旁邊也放一份，同仁可以邊看壽星邊掃描加入
+    $("#bdPin").textContent = game.pin;
+    const bq = $("#bdQr");
+    bq.innerHTML = "";
+    if (window.QRCode) new QRCode(bq, { text: url.href, width: 230, height: 230, colorDark: "#15213A", colorLight: "#ffffff", correctLevel: QRCode.CorrectLevel.M });
+    else bq.textContent = url.host + url.pathname;
   }
   function renderValues() {
     const box = $("#values");
@@ -448,6 +485,9 @@
     $("#pUnit").textContent = unit() + "已加入";
     $("#dCount").textContent = players.size;
     $("#btnStart").disabled = players.size === 0;
+    $("#bdStart").disabled = players.size === 0;
+    $("#przStart").disabled = players.size === 0;
+    $("#bdCount").textContent = `${players.size} ${unit()}已加入`;
     if (added && chipTimer) return;
     clearTimeout(chipTimer);
     chipTimer = setTimeout(() => {
@@ -650,7 +690,79 @@
 
   // ---------- 公布答案 ----------
   let crowdTimer = null;
-  function showReveal(rv) {
+  // ---------- 每題排行榜的戲劇效果 ----------
+  // A 先顯示上一題的前 5 名 → 分數往上跳、名字滑到新位置（往上綠光、往下紅光、新進榜從下面衝進來）
+  // B 第一名換人／奪回／連續稱霸／翻身成功：大橫幅　C 本題最大黑馬
+  let rvTimers = [];
+  const boardRow = (rank, name, score) => el("li", { "data-n": name }, el("span", { class: "rk", text: rank }), el("span", { class: "nm", text: name }), el("span", { class: "chg" }), el("span", { class: "sc", text: score }));
+  function countUp(span, from, to, ms) {
+    const t0 = performance.now();
+    const tick = (t) => { const k = Math.min(1, (t - t0) / ms); span.textContent = Math.round(from + (to - from) * (1 - (1 - k) ** 3)); if (k < 1) requestAnimationFrame(tick); };
+    requestAnimationFrame(tick);
+  }
+  function animateBoard(rv) {
+    const ol = $("#top5"), prev = rv.prev || [];
+    ol.innerHTML = ""; ol.classList.toggle("still", !!prev.length);
+    if (!prev.length) { renderBoard(ol, rv.top, 0); rvTimers.push(setTimeout(() => { showHot(rv); showKing(rv); }, 1600)); return; } // 第一題：直接出現
+    prev.forEach((p, i) => ol.append(boardRow(i + 1, p.n, p.s)));
+    rvTimers.push(setTimeout(() => {
+      if (screen !== "sReveal") return;
+      const old = new Map([...ol.children].map((li) => [li.dataset.n, li.getBoundingClientRect().top]));
+      const oldLi = new Map([...ol.children].map((li) => [li.dataset.n, li]));
+      const prevScore = new Map(prev.map((p) => [p.n, p.s]));
+      ol.innerHTML = "";
+      const rows = rv.top.map((p, i) => {
+        let li = oldLi.get(p.n), fresh = false;
+        if (!li) { li = boardRow(i + 1, p.n, p.s - (p.g || 0)); fresh = true; }
+        li.className = "";
+        li.querySelector(".rk").textContent = i + 1;
+        const chg = li.querySelector(".chg"); chg.innerHTML = "";
+        if (fresh) chg.append(el("span", { class: "tag-in", text: "🚀 衝進前 5！" }));
+        else if (p.d > 0) chg.append(el("span", { class: "up", text: `▲${p.d}` }));
+        else if (p.d < 0) chg.append(el("span", { class: "down", text: `▼${-p.d}` }));
+        ol.append(li);
+        return { li, p, fresh };
+      });
+      // FLIP：從舊位置滑到新位置
+      rows.forEach(({ li, p, fresh }) => {
+        const top = li.getBoundingClientRect().top;
+        const dy = fresh ? 160 : (old.get(p.n) ?? top) - top;
+        li.style.transition = "none"; li.style.transform = `translateY(${dy}px)`; if (fresh) li.style.opacity = "0";
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          li.style.transition = "transform .9s cubic-bezier(.2,.9,.25,1.1), opacity .6s";
+          li.style.transform = ""; li.style.opacity = "";
+          li.classList.add(fresh || p.d > 0 ? "rise" : p.d < 0 ? "fall" : "stay");
+        }));
+        const from = prevScore.has(p.n) ? prevScore.get(p.n) : p.s - (p.g || 0);
+        if (from !== p.s) countUp(li.querySelector(".sc"), from, p.s, 1000);
+      });
+      Sound.play("whoosh");
+      rvTimers.push(setTimeout(() => { showHot(rv); showKing(rv); }, 1300));
+    }, 2200));
+  }
+  function showHot(rv) {
+    const h = $("#hotLine");
+    if (!rv.hot) { h.classList.add("hidden"); return; }
+    h.textContent = `🚀 本題黑馬：${rv.hot.n} 一口氣往上 ${rv.hot.d} 名！（現在第 ${rv.hot.rk} 名）`;
+    h.classList.remove("hidden");
+  }
+  const KING = {
+    new: (n) => ["👑 新王誕生！", `${n} 搶下第一名！`],
+    back: (n) => ["🔥 奪回第一名！", `${n} 搶回王座！`],
+    streak: (n, c) => ["👑 連續稱霸！", `${n} 連續 ${c} 題第一名！`],
+    flip: (n) => ["💥 翻身成功！", `${n} 逆轉登上第一名！`],
+  };
+  function showKing(rv) {
+    if (!rv.lead || screen !== "sReveal" || !KING[rv.lead.k]) return;
+    const [a, b] = KING[rv.lead.k](rv.lead.n, rv.lead.c);
+    $("#kbTitle").textContent = a; $("#kbSub").textContent = b;
+    const kb = $("#kingBanner"); kb.classList.remove("hidden"); kb.classList.remove("show"); void kb.offsetWidth; kb.classList.add("show");
+    Sound.play("fanfare"); Confetti.rain(2);
+    rvTimers.push(setTimeout(() => kb.classList.add("hidden"), 3200));
+  }
+  $("#kingBanner").addEventListener("click", () => $("#kingBanner").classList.add("hidden"));
+
+  function showReveal(rv, fromSnap) {
     clearInterval(qTimer); clearInterval(readyTimer);
     $("#ready").classList.add("hidden");
     bgForValue(rv.v);
@@ -672,8 +784,17 @@
         el("div", { class: "lab", text: optLabel(i, rv.o.length) + (isRight(rv, i) ? " ✔" : "") })));
       requestAnimationFrame(() => requestAnimationFrame(() => { fill.style.height = (c / max) * 80 + "%"; }));
     });
-    renderBoard($("#top5"), rv.top, 0);
-    if (rv.w) { const ol = $("#top5"); ol.innerHTML = ""; ol.append(el("li", {}, el("span", { class: "nm muted", text: "🤸 暖身題不計分，排行榜從正式題開始" }))); }
+    rvTimers.forEach(clearTimeout); rvTimers = [];
+    $("#kingBanner").classList.add("hidden"); $("#hotLine").classList.add("hidden");
+    if (rv.w) { const ol = $("#top5"); ol.innerHTML = ""; ol.classList.remove("still"); ol.append(el("li", {}, el("span", { class: "nm muted", text: "🤸 暖身題不計分，排行榜從正式題開始" }))); }
+    else if (rv.last) {
+      // 最後一題（第 10 題、翻身賽）：先不公布名次，等主持人按「看最終結果」；要接翻身賽時可以手動顯示
+      const ol = $("#top5"); ol.innerHTML = ""; ol.classList.remove("still");
+      ol.append(el("li", { class: "secret" }, el("span", { class: "nm", text: "🤫 名次保密中…按「看最終結果」揭曉！" })));
+      ol.append(el("li", { class: "secret-btn" }, el("button", { class: "btn small secondary", type: "button", text: "👀 顯示目前排名", onclick: () => { $("#top5").innerHTML = ""; animateBoard(rv); } })));
+    }
+    else if (fromSnap) { $("#top5").classList.remove("still"); renderBoard($("#top5"), rv.top, 0); showHot(rv); }
+    else animateBoard(rv);
     renderMult();
     renderBonus(rv);
     go("sReveal");
@@ -692,11 +813,12 @@
     Confetti.burst({ count: 70, x: 0.3, y: 0.55 });
   }
 
-  function renderBoard(ol, list, offset) {
+  function renderBoard(ol, list, offset, pz) {
     ol.innerHTML = "";
     list.forEach((p, i) => {
       const chg = p.d > 0 ? el("span", { class: "up", text: `▲${p.d}` }) : p.d < 0 ? el("span", { class: "down", text: `▼${-p.d}` }) : null;
-      ol.append(el("li", {}, el("span", { class: "rk", text: offset + i + 1 }), el("span", { class: "nm", text: p.n }), chg, el("span", { text: p.s })));
+      const amt = pz ? window.prizeForRank(offset + i + 1, pz) : 0; // 頒獎時標上禮券金額
+      ol.append(el("li", {}, el("span", { class: "rk", text: offset + i + 1 }), el("span", { class: "nm", text: p.n }), chg, amt ? el("span", { class: "prz-tag", text: `${money(amt)} 元禮券` }) : null, el("span", { text: p.s })));
     });
     if (!list.length && offset === 0) ol.append(el("li", {}, el("span", { class: "nm muted", text: "還沒有人得分" })));
   }
@@ -717,7 +839,7 @@
       if (!p) continue;
       const st = el("div", { class: "step p" + (idx + 1) + (animate ? " hide" : "") },
         idx === 0 ? el("div", { class: "crown", text: "👑" }) : null,
-        el("div", { class: "who", text: p.n }), el("div", { class: "pts", text: p.s + " 分" }),
+        el("div", { class: "who", text: p.n }), el("div", { class: "pts", text: p.s + " 分" }), el("div", { class: "prz", text: `🎁 ${money(window.prizeForRank(idx + 1, fin.pz))} 元禮券` }),
         el("div", { class: "block", text: idx + 1 }));
       steps[idx] = st;
       pod.append(st);
@@ -727,10 +849,10 @@
     const more = (fin.more || []).length;
     $("#btnMore").textContent = `🎁 得獎名單 第 6–${5 + more} 名 ▶`;
     $("#btnMore").classList.toggle("hidden", !more);
-    renderLuckyBtns();
+    renderLuckyBtns(); renderPartBtns();
     finAnim = animate; go("sFinal"); finAnim = false;
     const showStep = (idx) => { const s = steps[idx]; if (s) { s.classList.remove("hide"); s.classList.add("pop"); } };
-    if (!animate) { renderBoard($("#rest"), fin.top.slice(3), 3); Confetti.rain(2); return; }
+    if (!animate) { renderBoard($("#rest"), fin.top.slice(3), 3, fin.pz); Confetti.rain(2); return; }
     let t = 600;
     for (const idx of [2, 1]) {
       if (!steps[idx]) continue;
@@ -743,7 +865,7 @@
       showStep(0);
       Sound.play("reveal"); Sound.setTense(0); Sound.startLoop("award", { then: "lobby", thenVol: 0.6 }); // 頒獎樂 → 生日快樂歌
       Confetti.rain(5);
-      renderBoard($("#rest"), fin.top.slice(3), 3);
+      renderBoard($("#rest"), fin.top.slice(3), 3, fin.pz);
     }, t + 2500));
   }
 
@@ -754,10 +876,10 @@
     // 頒獎台動畫還沒跑完就切過來：停止動畫，回去時直接顯示完整頒獎台
     finTimers.forEach(clearTimeout); finTimers = [];
     document.querySelectorAll("#podium .step.hide").forEach((s) => s.classList.remove("hide"));
-    renderBoard($("#rest"), fin.top.slice(3), 3);
+    renderBoard($("#rest"), fin.top.slice(3), 3, fin.pz);
     const list = fin.more || [];
     const last = 5 + list.length;
-    $("#wTitle").textContent = `🎁 得獎名單　第 6–${last} 名`;
+    $("#wTitle").textContent = `🎁 得獎名單　第 6–${last} 名｜每人 ${money(PRIZES.rest)} 元禮券`;
     const g = $("#wGrid");
     g.innerHTML = "";
     g.style.gridTemplateRows = `repeat(${Math.max(1, Math.ceil(list.length / 3))}, auto)`;
@@ -791,10 +913,10 @@
     renderLuckyBtns();
     const list = lucky || [];
     const npa = lastFin && lastFin.npa;
-    $("#lkTitle").textContent = `🍀 加碼獎（${list.length} 位）`;
+    $("#lkTitle").textContent = `🍀 加碼獎（${list.length} 位）｜每人 ${money(PRIZES.lucky)} 元禮券`;
     $("#lkNote").textContent = (!list.length ? "沒有符合資格的同仁（需要每一題都有作答、且沒進得獎名次）" :
       pool != null ? `從 ${pool} 位「每一題都有作答、沒進前 ${lastFin ? lastFin.pz : ""} 名」的同仁中隨機抽出` : "") +
-      (npa ? `　｜　其餘 ${npa} 位有作答的同仁，都獲得 🎁 參加獎！` : "");
+      ""; // 參加獎改成最後另外公布（驚喜）
     const box = $("#lkList");
     box.innerHTML = "";
     const cards = list.map(() => { const c = el("div", { class: "lk rolling", text: "？" }); box.append(c); return c; });
@@ -812,6 +934,141 @@
     });
     luckyTimers.push(setTimeout(() => { Sound.play("fanfare"); Confetti.rain(3); }, t));
   }
+
+  // ---------- 活動前慶生：壽星名單依月份分頁輪播（名單只存在這台電腦的瀏覽器，不會上傳） ----------
+  const BDAY_KEY = "qp_bday", BDAY_SEC = 6, BDAY_PER_PAGE = 40;
+  let bdPages = [], bdPage = 0;
+  // 讀 CSV：姓名／中文名、生日／出生日期、最大單位／部門名稱（部門只取「-」前面）
+  function parseBday(text) {
+    const rows = parseCSV(text);
+    if (rows.length < 2) throw new Error("檔案是空的");
+    const h = rows[0].map((x) => x.trim());
+    const find = (...names) => h.findIndex((x) => names.includes(x));
+    const ci = find("姓名", "中文名", "名字"), di = find("生日", "出生日期", "生日月日"), ui = find("最大單位", "部門名稱", "部門", "單位");
+    if (ci < 0 || di < 0) throw new Error("找不到「姓名」或「生日」欄");
+    const MON = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+    const month = (s) => {
+      s = String(s).trim();
+      let m = s.match(/[A-Za-z]{3}/); if (m && MON[m[0].toLowerCase()]) return MON[m[0].toLowerCase()];
+      const p = s.split(/[\/\-.年月日\s]+/).filter(Boolean).map(Number);
+      if (p.length >= 3) return p[0] > 31 ? p[1] : p[1]; // 1990/10/5 或 5-10-90 → 取中間；一般都是 年/月/日
+      if (p.length === 2) return p[0]; // 10/5（月/日）
+      return NaN;
+    };
+    const list = rows.slice(1).map((r) => ({ n: (r[ci] || "").trim(), m: month(r[di] || ""), u: ui >= 0 ? (r[ui] || "").split("-")[0].trim() : "" }))
+      .filter((x) => x.n && x.m >= 1 && x.m <= 12);
+    // 如果是全公司名單：只留這一季的壽星
+    const ms = new Set(list.map((x) => x.m));
+    const qMonths = ms.size > 3 ? (() => { const q = Math.floor(new Date().getMonth() / 3) * 3; return [q + 1, q + 2, q + 3]; })() : null;
+    return qMonths ? list.filter((x) => qMonths.includes(x.m)) : list;
+  }
+  function buildBdayPages(list) {
+    bdPages = [];
+    const byM = {};
+    list.forEach((x) => (byM[x.m] = byM[x.m] || []).push(x));
+    for (const m of Object.keys(byM).map(Number).sort((a, b) => a - b)) {
+      const L = byM[m], parts = Math.ceil(L.length / BDAY_PER_PAGE);
+      for (let i = 0; i < parts; i++) bdPages.push({ m, total: L.length, part: parts > 1 ? `（${i + 1}/${parts}）` : "", names: L.slice(i * BDAY_PER_PAGE, (i + 1) * BDAY_PER_PAGE) });
+    }
+    $("#btnBday").classList.toggle("hidden", !bdPages.length);
+    $("#btnBday").textContent = `🎂 慶生（${list.length} 位壽星）`;
+  }
+  function renderBdayPage(i, fx) {
+    if (!bdPages.length) return;
+    bdPage = (i + bdPages.length) % bdPages.length;
+    const p = bdPages[bdPage];
+    $("#bdMonth").innerHTML = "";
+    $("#bdMonth").append(`🎉 ${p.m} 月壽星`, el("small", { text: `${p.total} 位${p.part}` }));
+    const g = $("#bdGrid");
+    g.innerHTML = "";
+    p.names.forEach((x, k) => { const c = el("div", { class: "bd-card" }, el("b", { text: x.n }), x.u ? el("span", { text: x.u }) : null); c.style.animationDelay = (k * 0.025) + "s"; g.append(c); });
+    $("#bdDots").innerHTML = "";
+    bdPages.forEach((_x, k) => $("#bdDots").append(el("i", { class: k === bdPage ? "on" : "" })));
+    if (fx) Confetti.burst({ count: 70, y: 0.3 });
+  }
+  function showBday() {
+    if (!bdPages.length) { toast("請先用「🎂 壽星名單」匯入名單"); return; }
+    go("sBday");
+    renderBdayPage(0, true);
+    clearInterval(bdTimer);
+    bdTimer = setInterval(() => renderBdayPage(bdPage + 1, true), BDAY_SEC * 1000);
+  }
+  function bdayStep(d) { clearInterval(bdTimer); renderBdayPage(bdPage + d, true); bdTimer = setInterval(() => renderBdayPage(bdPage + 1, true), BDAY_SEC * 1000); }
+  $("#bdFile").addEventListener("change", async (e) => {
+    const f = e.target.files[0]; e.target.value = "";
+    if (!f) return;
+    try {
+      const list = parseBday(decodeFile(await f.arrayBuffer()));
+      if (!list.length) throw new Error("沒有找到這一季的壽星");
+      store(BDAY_KEY, list);
+      buildBdayPages(list);
+      toast(`已匯入 ${list.length} 位壽星（${bdPages.length} 頁），按「🎂 慶生」顯示在大螢幕`, 5000);
+    } catch (err) { toast("壽星名單讀取失敗：" + err.message, 6000); }
+  });
+  $("#btnBday").addEventListener("click", showBday);
+  $("#bdPrev").addEventListener("click", () => bdayStep(-1));
+  $("#bdNext").addEventListener("click", () => bdayStep(1));
+  $("#bdBack").addEventListener("click", () => { cycleBg(true); go("sLobby"); });
+  $("#bdStart").addEventListener("click", () => { if (players.size && conn) conn.send({ t: "start" }); }); // 慶生頁直接開始遊戲
+  { const saved = store(BDAY_KEY); if (Array.isArray(saved) && saved.length) buildBdayPages(saved); }
+
+  // ---------- 獎項（開始前秀獎金；參加獎最後才公布） ----------
+  function prizeRows() {
+    const P = window.PRIZES, set = (game && game.set) || {}, pz = set.pz || P.restTo, ld = set.ld ?? P.luckyN;
+    const medal = ["🥇", "🥈", "🥉", "", ""];
+    const rows = P.top.map((a, i) => ({ label: `${medal[i]} 第 ${i + 1} 名`, amt: a, big: i === 0 }));
+    if (pz > P.top.length) rows.push({ label: `第 ${P.top.length + 1}～${pz} 名`, amt: P.rest, each: true });
+    if (ld > 0) rows.push({ label: `🍀 加碼抽 ${ld} 位`, amt: P.lucky, each: true, note: "每題都有作答、沒進得獎名次的同仁抽出" });
+    return rows;
+  }
+  function renderPrizeBox(box) {
+    if (!box) return;
+    box.innerHTML = "";
+    box.append(el("div", { class: "pb-title", text: "🏆 獎項（禮券）" }));
+    prizeRows().forEach((r) => box.append(el("div", { class: "pb-row" + (r.big ? " big" : "") }, el("span", { text: r.label }), el("b", { text: `${r.each ? "各 " : ""}${money(r.amt)} 元` }))));
+  }
+  // 全螢幕公布：由下往上一個一個跳出來，最後第 1 名
+  function showPrize() {
+    if (screen !== "sPrize") przPrev = screen;
+    go("sPrize");
+    const rows = prizeRows(), box = $("#przList");
+    box.innerHTML = "";
+    const els = rows.map((r) => {
+      const e = el("div", { class: "prz-row hide" + (r.big ? " big" : "") }, el("span", { class: "lb", text: r.label }), el("span", { class: "am", text: `${r.each ? "每人 " : ""}${money(r.amt)} 元禮券` }), r.note ? el("small", { text: r.note }) : null);
+      box.append(e); return e;
+    });
+    let t = 400;
+    for (let i = els.length - 1; i >= 0; i--) {
+      const e = els[i], last = i === 0;
+      if (last) { przTimers.push(setTimeout(() => Sound.play("drumroll", 1.4), t)); t += 1500; }
+      przTimers.push(setTimeout(() => {
+        e.classList.remove("hide"); e.classList.add("pop");
+        if (last) { Sound.play("fanfare"); Confetti.rain(4); } else { Sound.play("reveal"); Confetti.burst({ count: 30, y: 0.6 }); }
+      }, t));
+      t += 650;
+    }
+  }
+  $("#btnPrize").addEventListener("click", showPrize);
+  $("#bdPrize").addEventListener("click", showPrize);
+  $("#przBack").addEventListener("click", () => { if (przPrev === "sBday") showBday(); else { cycleBg(true); go("sLobby"); } });
+  $("#przStart").addEventListener("click", () => { if (players.size && conn) conn.send({ t: "start" }); });
+
+  // 參加獎：頒獎、加碼獎都結束後，主持人按「🎁 公布參加獎」
+  function renderPartBtns() { ["#btnPart", "#btnPart2", "#btnPart3"].forEach((s) => ($(s).textContent = partShown ? "🎁 參加獎" : "🎁 公布參加獎")); }
+  function askPart() {
+    if (partShown) { showPart(lastFin ? lastFin.npa : 0, false); return; }
+    if (!conn || !conn.send({ t: "part" })) toast("連線中斷，請稍候再試");
+  }
+  function showPart(n, anim) {
+    luckyTimers.forEach(clearTimeout); luckyTimers = [];
+    finTimers.forEach(clearTimeout); finTimers = [];
+    $("#ptLine1").textContent = `其餘 ${n || 0} 位有作答的同仁`;
+    $("#ptAmt").textContent = `每人 ${money(PRIZES.part)} 元禮券！`;
+    go("sPart");
+    if (anim) { Sound.play("fanfare"); Confetti.rain(5); }
+  }
+  ["#btnPart", "#btnPart2", "#btnPart3"].forEach((s) => $(s).addEventListener("click", askPart));
+  $("#ptBack").addEventListener("click", () => go("sFinal"));
 
   // ---------- 滿意度問卷：大螢幕顯示 QR code，同仁手機同時自動跳出問卷 ----------
   function askSurvey() {
@@ -1000,7 +1257,7 @@
   $("#lkBack").addEventListener("click", () => { luckyTimers.forEach(clearTimeout); luckyTimers = []; lastFin && (lastFin.more || []).length ? showWinners() : go("sFinal"); });
   ["#btnLucky", "#btnLucky2"].forEach((s) => $(s).addEventListener("click", askLucky));
   ["#btnExport", "#btnExport2", "#btnExport3", "#btnExport4", "#btnExport5"].forEach((s) => $(s).addEventListener("click", requestExport));
-  ["#btnSurvey", "#btnSurvey2", "#btnSurvey3"].forEach((s) => $(s).addEventListener("click", askSurvey));
+  ["#btnSurvey", "#btnSurvey2", "#btnSurvey3", "#btnSurvey4"].forEach((s) => $(s).addEventListener("click", askSurvey));
   $("#svBack").addEventListener("click", () => go("sFinal"));
   $("#btnPreview").addEventListener("click", () => questions && openPreview(questions));
   $("#btnStart").addEventListener("click", () => conn.send({ t: "start" }));
@@ -1021,6 +1278,8 @@
     if (e.key !== " " && e.key !== "PageDown" && e.key !== "ArrowRight") return;
     e.preventDefault();
     if (!$("#ready").classList.contains("hidden")) return;
+    if (screen === "sBday") { if (e.key !== " ") bdayStep(1); return; }
+    if (screen === "sPrize" || screen === "sPart") return; // 公布獎項／參加獎畫面：不會誤按開始 // 慶生畫面：簡報筆換頁，不會誤按開始遊戲
     if (screen === "sLobby" && players.size) conn.send({ t: "start" });
     else if (screen === "sQuestion") conn.send({ t: "reveal" });
     else if (screen === "sReveal" && bonusPending) toast("請用滑鼠選擇「翻身賽」或「看最終結果」"); // 避免簡報筆誤按就結束

@@ -31,6 +31,14 @@
       multi: "☑ 複選題：選出所有正確答案", submit: "送出答案", pickOne: "請至少選一個", picture: "🖼 圖片題", ex: "💡 ",
       lucky: "🎉 你抽中加碼獎！請保留此畫面，依主持人說明領獎",
       part: "🎁 你獲得參加獎！謝謝參與，祝壽星生日快樂 🎂",
+      przTitle: "🏆 獎項（禮券）", przRank: (i) => `第 ${i} 名`, przRange: (a, b) => `第 ${a}～${b} 名`, przLucky: (n) => `🍀 加碼抽 ${n} 位`,
+      przAmt: (a, each) => `${each ? "各 " : ""}${a} 元`,
+      gotTop: (rk, a) => `🏆 恭喜！第 ${rk} 名：${a} 元禮券！請看大螢幕`, gotWin: (a) => `🎁 恭喜得獎：${a} 元禮券！`,
+      gotLucky: (a) => `🍀 你抽中加碼獎：${a} 元禮券！請保留此畫面，依主持人說明領獎`,
+      gotPart: (a) => `🎁 你獲得參加獎：${a} 元禮券！謝謝參與，祝壽星生日快樂 🎂`,
+      waitPart: "🙏 感謝參與！最後還有驚喜，請看大螢幕 👀",
+      hideRank: "🤫 名次保密中，最後在大螢幕揭曉！",
+      k1: "👑 你現在是第一名！", passed: (n) => `😱 你被超車了！往下掉 ${n} 名`,
       bonus2: "🔥 最後翻身賽！🔥",
       warm: "🤸 暖身題・不計分", warmGo: "🚀 暖身結束，正式開始！", warmOver: "🚀 暖身結束，下一題開始計分！", warmRank: "練習一下～正式題目才開始計分與排名",
     },
@@ -51,6 +59,14 @@
       multi: "☑ Select ALL correct answers", submit: "Submit", pickOne: "Pick at least one", picture: "🖼 Picture question", ex: "💡 ",
       lucky: "🎉 You won a bonus prize! Keep this screen and follow the host's instructions to claim it",
       part: "🎁 You get a participation prize! Thanks for playing. Happy birthday to our birthday stars 🎂",
+      przTitle: "🏆 Prizes (gift vouchers)", przRank: (i) => `#${i}`, przRange: (a, b) => `#${a}–${b}`, przLucky: (n) => `🍀 Lucky draw (${n} people)`,
+      przAmt: (a, each) => `${each ? "each " : ""}NT$${a}`,
+      gotTop: (rk, a) => `🏆 Congratulations! #${rk}: NT$${a} gift voucher! Watch the big screen`, gotWin: (a) => `🎁 You won a NT$${a} gift voucher!`,
+      gotLucky: (a) => `🍀 You won the lucky draw: NT$${a} gift voucher! Keep this screen and follow the host's instructions to claim it`,
+      gotPart: (a) => `🎁 You get a participation prize: NT$${a} gift voucher! Thanks for playing. Happy birthday to our birthday stars 🎂`,
+      waitPart: "🙏 Thanks for playing! One more surprise is coming – watch the big screen 👀",
+      hideRank: "🤫 Rankings are secret – revealed on the big screen at the end!",
+      k1: "👑 You're now #1!", passed: (n) => `😱 You've been overtaken! Down ${n} place${n === 1 ? "" : "s"}`,
       bonus2: "🔥 Final chance to come back! 🔥",
       warm: "🤸 Practice – no points", warmGo: "🚀 Warm-up over – now it counts!", warmOver: "🚀 Warm-up over – the next question counts!", warmRank: "Just practice – points and ranking start with the real questions",
     },
@@ -108,6 +124,19 @@
     $("#btnLang").textContent = T("langBtn");
     $("#helpLink").href = "help.html" + (EN() ? "?lang=en" : "");
     renderMusic();
+    renderPrizes();
+  }
+  // 等待畫面的獎項表（不含參加獎：參加獎最後才公布）
+  function renderPrizes() {
+    const box = $("#lobbyPrize"), P = window.PRIZES;
+    if (!box || !P) return;
+    box.innerHTML = "";
+    const row = (l, a, big) => { const d = document.createElement("div"); d.className = "pb-row" + (big ? " big" : ""); const s = document.createElement("span"); s.textContent = l; const b = document.createElement("b"); b.textContent = a; d.append(s, b); box.append(d); };
+    const t = document.createElement("div"); t.className = "pb-title"; t.textContent = T("przTitle"); box.append(t);
+    const medal = ["🥇 ", "🥈 ", "🥉 ", "", ""];
+    P.top.forEach((a, i) => row(medal[i] + T("przRank", i + 1), T("przAmt", money(a)), i === 0));
+    row(T("przRange", P.top.length + 1, P.restTo), T("przAmt", money(P.rest), true));
+    row(T("przLucky", P.luckyN), T("przAmt", money(P.lucky), true));
   }
 
   // 切換語言：目前畫面立即換成另一種語言（不重播動畫、音效）
@@ -225,6 +254,10 @@
         if (view.f) { view.f.lk = 1; view.f.pr = "bonus"; showFinal(view.f); buzz([80, 50, 80, 50, 200]); Sound.play("correct"); }
         break;
       case "sv": openSurvey(); break;
+      case "pt": // 主持人公布參加獎
+        view.f = m.fin; showFinal(m.fin, true);
+        if (m.fin && m.fin.pr === "part") { buzz([80, 50, 80, 50, 200]); Sound.play("correct"); Confetti.rain(4); }
+        break;
       case "tx":
         note = m.note || "";
         applyTx(m.tx);
@@ -395,8 +428,15 @@
       if (r.st >= 2) tags.append(el("span", { class: "pill", text: T("streak", r.st) }));
       tags.append(el("span", { class: "pill", text: T("total", r.sc) }));
       const chg = r.d > 0 ? T("up", r.d) : r.d < 0 ? T("down", -r.d) : "";
-      $("#rRank").textContent = T("rank", r.rk, r.of, mode === "team") + chg;
+      $("#rRank").textContent = r.hr ? T("hideRank") : T("rank", r.rk, r.of, mode === "team") + chg; // 最後一題：名次保密
     }
+    // 戲劇效果：衝上第一名／被超車（最後一題保密，不顯示）
+    const dr = $("#rDrama");
+    const king = !r.w && !r.hr && r.k1, passed = !r.w && !r.hr && !king && r.d < 0;
+    dr.className = "drama" + (king ? " king" : passed ? " passed" : " hidden");
+    dr.textContent = king ? T("k1") : passed ? T("passed", -r.d) : "";
+    if (!quiet && king) { buzz([100, 60, 100, 60, 300]); Confetti.rain(3); }
+    else if (!quiet && passed) buzz([250, 120, 250]);
     if (!quiet || !view.line || view.line.lang !== lang) {
       // 同一題切換語言時，換成同一句話的另一種語言
       const set = LINES[lang][r.ok ? "ok" : "bad"];
@@ -429,7 +469,10 @@
     $("#fRank").textContent = (f.rk === 1 ? "🥇 " : f.rk === 2 ? "🥈 " : f.rk === 3 ? "🥉 " : "") + T("fRank", f.rk);
     $("#fScore").textContent = T("fScore", f.sc, f.of, team);
     const win = f.rk <= (f.pz || 30);
-    $("#fMsg").textContent = f.rk <= 3 ? T("top3") : win ? txt(tx, "win", lang).replace(/\{N\}/g, f.pz || 30) : f.lk ? T("lucky") : f.pr === "part" ? T("part") : txt(tx, "lose", lang);
+    const P = window.PRIZES, amt = win ? window.prizeForRank(f.rk, f.pz) : 0;
+    $("#fMsg").textContent = win && amt ? (f.rk <= P.top.length ? T("gotTop", f.rk, money(amt)) : T("gotWin", money(amt)))
+      : win ? txt(tx, "win", lang).replace(/\{N\}/g, f.pz || 30)
+      : f.lk ? T("gotLucky", money(P.lucky)) : f.pr === "part" ? T("gotPart", money(P.part)) : f.pr === "wait" ? T("waitPart") : txt(tx, "lose", lang);
     $("#fMsg").classList.toggle("pill", !!f.lk && !win);
     $("#fMsg").classList.toggle("gold", !!f.lk && !win);
     setScore(f.sc);

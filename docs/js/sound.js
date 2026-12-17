@@ -308,6 +308,150 @@ const Sound = (() => {
     f.hat = [...Array(32).fill(0), ...Array(f.lead.length - 32).fill(0).map((_x, i) => (i % 4 === 2 ? 1 : 0))];
     f.from = 32; f.dbl = 1; LOOPS.fatefast = f;
   }
+  // 活動前慶生：生日快樂歌（圓舞曲＋雪橇鈴）→ 聖誕鈴聲副歌，循環。兩首都是公版旋律，編曲自製
+  {
+    const hb = "G4/3 G4 A4/4 G4/4 C5/4 B4/8 G4/3 G4 A4/4 G4/4 D5/4 C5/8 G4/3 G4 G5/4 E5/4 C5/4 B4/4 A4/4 F5/3 F5 E5/4 C5/4 D5/4 C5/8 R/4";
+    const hbBass = "R/4 C3/4 E3/4 G3/4 G2/4 B2/4 D3/4 G2/4 B2/4 D3/4 C3/4 E3/4 G3/4 C3/4 E3/4 G3/4 F2/4 A2/4 C3/4 C3/4 E3/4 G2/4 C3/4 G2/4 C3/4";
+    const jb = "E5/4 E5/4 E5/8 E5/4 E5/4 E5/8 E5/4 G5/4 C5/6 D5/2 E5/16 F5/4 F5/4 F5/6 F5/2 F5/4 E5/4 E5/4 E5/2 E5/2 E5/4 D5/4 D5/4 E5/4 D5/8 G5/8 E5/4 E5/4 E5/8 E5/4 E5/4 E5/8 E5/4 G5/4 C5/6 D5/2 E5/16 F5/4 F5/4 F5/6 F5/2 F5/4 E5/4 E5/4 E5/2 E5/2 G5/4 G5/4 F5/4 D5/4 C5/16";
+    const mk = (bpm, wave, pop) => {
+      const L1 = parse(hb).n.length;
+      const m = classic(bpm, hb + " " + jb, { n: [...parse(hbBass).n, ...chords("C C C C F C D G C C C C F C G C", 16, 0)] }, { wave });
+      const L = m.lead.length;
+      // 生日快樂：每小節第 1 拍一下大鼓；聖誕鈴聲：每拍（流行版）或每 2 拍一下
+      m.kick = Array.from({ length: L }, (_x, i) => (i < L1 ? i >= 4 && (i - 4) % 12 === 0 : pop ? i % 4 === 0 : (i - L1) % 8 === 0) ? 1 : 0);
+      m.hat = Array.from({ length: L }, (_x, i) => (i % 2 === 0 ? 1 : 0)); // 雪橇鈴：每個 8 分音符
+      if (pop) m.dbl = 1;
+      return m;
+    };
+    LOOPS.bdayxmasOld = mk(140, "triangle", false); // 上一版：先生日再聖誕（比較用）
+  }
+  // 活動前慶生：生日快樂 × 聖誕鈴聲 流行融合版（Dance-pop：四拍大鼓、拍手、反拍和弦、雪橇鈴）
+  // 前奏：鈴鐺彈聖誕鈴聲 → 主唱彈生日快樂（鈴鐺在空檔接「Jingle bells」）→ 主唱彈聖誕鈴聲（鈴鐺在長音接「Happy birthday」）→ 循環
+  {
+    const lead = "R/16 R/16 R/16 R/12 G5/2 G5/2 " +
+      "A5/4 G5/4 C6/8 B5/12 G5/2 G5/2 A5/4 G5/4 D6/8 C6/12 G5/2 G5/2 G6/4 E6/4 C6/8 B5/4 A5/8 F6/2 F6/2 E6/4 C6/4 D6/8 C6/12 R/4 " +
+      "E5/4 E5/4 E5/8 E5/4 E5/4 E5/8 E5/4 G5/4 C5/6 D5/2 E5/16 F5/4 F5/4 F5/6 F5/2 F5/4 E5/4 E5/4 E5/2 E5/2 E5/4 D5/4 D5/4 E5/4 D5/8 G5/8 " +
+      "E5/4 E5/4 E5/8 E5/4 E5/4 E5/8 E5/4 G5/4 C5/6 D5/2 E5/16 F5/4 F5/4 F5/6 F5/2 F5/4 E5/4 E5/4 E5/2 E5/2 G5/4 G5/4 F5/4 D5/4 C5/16";
+    const JB = "E6/2 E6/2 E6/4 E6/2 E6/2 E6/4 ", R = "R/16 ";
+    const counter = JB + "E6/2 G6/2 C6/3 D6 E6/8 " + JB + "E6/2 G6/2 C6/3 D6 E6/4 R/4 " +
+      R + "R/4 E6/2 E6/2 E6/4 R/4 " + R + "R/4 E6/2 E6/2 E6/4 R/4 " + R + R + R + "R/4 E6/2 G6/2 C6/3 D6 E6/4 " +
+      R + R + R + "G5/2 G5/2 A5/4 G5/4 C6/4 " + R.repeat(7) + "G5/2 G5/2 A5/4 G5/4 D6/4 " + R.repeat(3) + "G5/2 G5/2 G6/4 E6/4 C6/4";
+    const halves = ("C C C C F F G G " + "C C G G G G C C C C7 G7 F C G C C " +
+      "C C C C C C C C F F C C D7 D7 G G C C C C C C C C F F C C G G C C").trim().split(/\s+/);
+    const P = parse(lead), Q = parse(counter), N = P.n.length;
+    if (Q.n.length !== N || halves.length * 8 !== N) throw new Error("融合版長度對不起來 " + N + "/" + Q.n.length + "/" + halves.length * 8);
+    const pc = (c) => NOTE[c[0]] + (c[1] === "#" ? 1 : c[1] === "b" ? -1 : 0);
+    const bass = [], pad = [], kickA = [], snare = [], hat = [], bell = [], crash = [];
+    const BASS = [0, null, null, 0, null, null, 12, null, 0, null, null, 7, null, null, 12, null]; // 切分音低音
+    for (let i = 0; i < N; i++) {
+      const c = halves[i >> 3], p = pc(c), bar = i >> 4, s = i % 16, minor7 = c.endsWith("7");
+      let root = 36 + p; if (root > 41) root -= 12;
+      bass.push(BASS[s] == null ? null : root + BASS[s]);
+      let r4 = 60 + p; if (r4 > 66) r4 -= 12;
+      pad.push(s % 4 === 2 ? [r4, r4 + 4, r4 + 7, ...(minor7 ? [r4 + 10] : [])] : null); // 反拍和弦（流行舞曲的鋼琴）
+      const intro = bar < 2, roll = bar === 3 && s >= 8;
+      kickA.push(!intro && s % 4 === 0 ? 1 : 0);
+      snare.push(roll ? 1 : !intro && (s === 4 || s === 12) ? 1 : 0);
+      hat.push(s % 4 === 2 ? 1 : 0);
+      bell.push(1); // 雪橇鈴：每個 16 分音符
+      crash.push(i === 64 || i === 192 || i === 320 ? 1 : 0); // 進生日快樂、進聖誕鈴聲時敲一下
+    }
+    LOOPS.bdayxmas = { bpm: 124, lead: P.n, ll: P.len, counter: Q.n, cl: Q.len, bass, pad, kick: kickA, snare, hat, bell, crash, wave: "square", shine: 1 };
+  }
+  // ---------- 原創派對慶生曲（流行舞曲風；全新旋律，只在預備段藏一小段「Jingle bells」鈴鐺彩蛋） ----------
+  // 用比較真實的合成器音色：3 層微走音鋸齒波＋低通濾波、殘響、跟著大鼓起伏的和弦（sidechain）
+  {
+    let IR = null;
+    const FX = new WeakMap();
+    function fx(out) { // 每一首音樂自己的殘響與 sidechain
+      if (FX.has(out)) return FX.get(out);
+      if (!IR) {
+        const len = ctx.sampleRate * 2.2; IR = ctx.createBuffer(2, len, ctx.sampleRate);
+        for (let c = 0; c < 2; c++) { const d = IR.getChannelData(c); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len) ** 3; }
+      }
+      const verb = ctx.createConvolver(); verb.buffer = IR;
+      const wet = ctx.createGain(); wet.gain.value = 0.28; verb.connect(wet); wet.connect(out);
+      const duck = ctx.createGain(); duck.connect(out); duck.connect(verb);
+      const f = { verb, duck }; FX.set(out, f); return f;
+    }
+    function saws(freq, t, dur, { vol = 0.05, cut = 3000, cutTo = 0, out, det = 12, rel = 0.12, verb = null }) {
+      const f = ctx.createBiquadFilter(); f.type = "lowpass"; f.Q.value = 0.9; f.frequency.setValueAtTime(cut, t);
+      if (cutTo) f.frequency.exponentialRampToValueAtTime(cutTo, t + Math.min(dur, 0.35));
+      const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + 0.012);
+      g.gain.setValueAtTime(vol, t + dur); g.gain.exponentialRampToValueAtTime(0.0001, t + dur + rel);
+      f.connect(g); g.connect(out); if (verb) g.connect(verb);
+      for (const d of [-det, 0, det]) { const o = ctx.createOscillator(); o.type = "sawtooth"; o.frequency.value = freq; o.detune.value = d; o.connect(f); o.start(t); o.stop(t + dur + rel + 0.05); }
+    }
+    function bellNote(n, t, out, verb) { // 鐘琴：基音＋泛音，快速衰減
+      [[1, 0.16, 0.9], [2, 0.06, 0.5], [3, 0.03, 0.25]].forEach(([h, v, d]) => { tone(midi(n) * h, t, d, { type: h === 1 ? "triangle" : "sine", vol: v, out }); tone(midi(n) * h, t, d, { type: "sine", vol: v * 0.5, out: verb }); });
+    }
+    function riser(t, dur, out) {
+      if (!noiseBuf) noise(t, 0.001, { vol: 0.0001, out });
+      const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+      s.buffer = noiseBuf; s.loop = true; f.type = "bandpass"; f.Q.value = 2;
+      f.frequency.setValueAtTime(300, t); f.frequency.exponentialRampToValueAtTime(7000, t + dur);
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.16, t + dur); g.gain.exponentialRampToValueAtTime(0.0001, t + dur + 0.05);
+      s.connect(f); f.connect(g); g.connect(out); s.start(t); s.stop(t + dur + 0.1);
+    }
+    // 段落：i 前奏（只播一次）、v 主歌、b 預備、d 副歌（drop）
+    const SEC = "iiii" + "vvvvvvvv" + "bbbb" + "dddddddd";
+    const CH = "C G Am F C G Am F C G Am F F F G G C G Am F C G Am F".split(" ");
+    const CHORD = { C: [60, 64, 67], G: [59, 62, 67], Am: [57, 60, 64], F: [57, 60, 65] };
+    const ROOT = { C: 36, G: 43, Am: 45, F: 41 };
+    const R = "R/16 ";
+    const LEAD = parse(R.repeat(4) +
+      "G4/4 C5/4 E5/6 D5/2 D5/4 B4/4 G4/8 A4/4 C5/4 E5/6 G5/2 F5/4 E5/4 C5/8 G4/4 C5/4 E5/6 D5/2 D5/4 B4/4 G4/8 A4/4 C5/4 E5/6 G5/2 C5/4 D5/4 E5/4 G5/4 " +
+      "A5/4 G5/4 F5/4 E5/4 A5/4 C6/4 D6/4 E6/4 " + R + R +
+      "E5/2 G5/2 A5/3 G5/3 E5/2 C5/4 D5/2 E5/2 D5/3 B4/3 G4/6 C5/2 E5/2 A5/3 G5/3 E5/2 D5/4 C5/4 A4/2 C5/2 E5/2 E5/2 E5/4 " +
+      "E5/2 G5/2 A5/3 G5/3 E5/2 C6/4 B5/2 A5/2 G5/3 D5/3 B4/2 D5/4 C5/2 E5/2 A5/3 B5/3 C6/2 E6/4 D6/3 C6/3 A5/2 G5/8");
+    const JB1 = "E6/2 E6/2 E6/4 E6/2 E6/2 E6/4 ", JB2 = "E6/2 G6/2 C6/3 D6 E6/8 ";
+    const BELL = parse(R + R + JB1 + JB2 + R.repeat(8) + R + R + JB1 + JB2 + R + R + R + "R/8 E6/2 E6/2 E6/4 " + R + R + R + R);
+    const N = SEC.length * 16;
+    if (LEAD.n.length !== N || BELL.n.length !== N) throw new Error("派對曲長度不對 " + LEAD.n.length + "/" + BELL.n.length + "/" + N);
+    const song = { bpm: 122, lead: LEAD.n, kick: [], hat: [], bass: [], from: 64 };
+    song.render = (si, t, sd, out) => {
+      const bar = si >> 4, s = si % 16, sec = SEC[bar], ch = CH[bar], { verb, duck } = fx(out);
+      const kickOn = (sec === "v" || sec === "d") ? s % 4 === 0 : sec === "b" ? (bar < 14 ? s % 4 === 0 : bar === 14 ? s % 2 === 0 : s < 12) : false;
+      if (kickOn) {
+        tone(160, t, 0.28, { type: "sine", vol: 0.85, slide: 0.28, out }); noise(t, 0.012, { vol: 0.12, hp: 3000, out });
+        duck.gain.cancelScheduledValues(t); duck.gain.setValueAtTime(0.3, t); duck.gain.linearRampToValueAtTime(1, t + sd * 3.2); // 和弦跟著大鼓「呼吸」
+      }
+      const clapOn = sec === "d" ? s === 4 || s === 12 : sec === "v" ? bar >= 8 && (s === 4 || s === 12) : sec === "b" ? (bar < 14 ? s % 4 === 0 : bar === 14 ? s % 2 === 0 : s < 14) : false;
+      if (clapOn) { const v = sec === "b" ? 0.08 + 0.1 * ((bar - 12) * 16 + s) / 64 : 0.2; [0, 0.011, 0.022].forEach((o) => noise(t + o, o ? 0.02 : 0.14, { vol: v, hp: 1300, out })); noise(t, 0.2, { vol: v * 0.4, hp: 1300, out: verb }); }
+      if (sec !== "i" || bar >= 1) noise(t, 0.035, { vol: s % 2 ? 0.018 : 0.03, hp: 9500, out }); // 雪橇鈴
+      if (s % 4 === 2 && sec !== "i") noise(t, sec === "d" ? 0.13 : 0.035, { vol: 0.06, hp: 7000, out }); // 反拍 hi-hat（副歌開放）
+      if (sec === "d" && bar === 16 && s === 0) noise(t, 1.6, { vol: 0.16, hp: 3500, out }); // 進副歌敲鈸
+      if (sec === "b" && bar === 12 && s === 0) riser(t, sd * 64, out); // 預備段：越來越高的「咻」
+      // 和弦：前奏／主歌是悶的，預備段濾波慢慢打開，副歌全開
+      if (s === 0 && !(sec === "b" && bar === 15)) {
+        const cut = sec === "d" ? 5200 : sec === "b" ? 900 + (bar - 12) * 900 : sec === "i" ? 500 + bar * 250 : 1300;
+        CHORD[ch].forEach((n) => saws(midi(n), t, sd * 15.5, { vol: sec === "d" ? 0.05 : 0.04, cut, out: duck, det: sec === "d" ? 16 : 10 }));
+        if (sec === "d") CHORD[ch].forEach((n) => saws(midi(n + 12), t, sd * 15.5, { vol: 0.018, cut: 6000, out: duck, det: 20 }));
+      }
+      // 低音：主歌切分、預備段 8 分音符、副歌 house 反拍
+      const r = ROOT[ch];
+      const bassOn = sec === "v" ? [0, 3, 6, 8, 11, 14].includes(s) : sec === "b" ? s % 2 === 0 && !(bar === 15 && s >= 12) : sec === "d" ? s % 4 === 2 || s === 0 : bar >= 2 && s === 0;
+      if (bassOn) {
+        const len = sec === "i" ? sd * 15 : sd * 1.7;
+        tone(midi(r), t, len, { type: "sine", vol: 0.42, out: duck });
+        saws(midi(r + 12), t, len, { vol: 0.03, cut: 700, out: duck, det: 6, rel: 0.05 });
+      }
+      // 琶音（plucky）：主歌、副歌每個 16 分音符
+      if (sec === "v" || sec === "d" || (sec === "b" && bar < 15)) {
+        const arp = [0, 1, 2, 1, 0, 2, 1, 2], c = CHORD[ch], n = c[arp[s % 8]] + 12 + (s % 8 >= 4 && sec === "d" ? 12 : 0);
+        saws(midi(n), t, sd * 0.6, { vol: sec === "d" ? 0.022 : 0.026, cut: 4500, cutTo: 500, out: duck, det: 7, rel: 0.15, verb });
+      }
+      // 主旋律
+      const ln = LEAD.n[si], ll = LEAD.len[si];
+      if (ln) {
+        const dur = sd * ll * 0.92;
+        saws(midi(ln), t, dur, { vol: sec === "d" ? 0.07 : 0.055, cut: sec === "d" ? 4200 : 2600, out, det: 9, rel: 0.18, verb });
+        if (sec === "d") tone(midi(ln + 12), t, dur, { type: "sine", vol: 0.05, out });
+      }
+      const bn = BELL.n[si]; if (bn) bellNote(bn, t, out, verb);
+    };
+    LOOPS.bdayparty = song;
+  }
   // 公布答案、頒獎用：播一次就停；換畫面時會自動中斷
   const TIMP = { kick: [], hat: [] };
   LOOPS.hallelujah = classic(126, "D5/6 A4/2 B4/2 A4/6 D5/6 A4/2 B4/2 A4/6 D5/2 D5 D5 A4 B4 A4/2 D5/2 D5 D5 A4 B4 A4/2 D5/8", "D D D D D D D", { shift: 12, once: true, ...POLKA }); // 韓德爾：哈利路亞
@@ -336,6 +480,7 @@ const Sound = (() => {
       }
       // from = 前奏只播一次，之後從這一格開始循環
       const N = loop.lead.length, si = loop.from && step >= N ? loop.from + (step - loop.from) % (N - loop.from) : step;
+      if (loop.render) { loop.render(si % N, nextTime, stepDur, bus); nextTime += stepDur; step++; continue; } // 自訂編曲（派對慶生曲）
       const li = si % N, ld = loop.ll ? loop.ll[li] * 0.95 + 0.15 : 1.6, tn = loop.once ? 0 : tense;
       const t = nextTime, b = loop.bass[si % loop.bass.length], l = loop.lead[li];
       if (b) tone(midi(b), t, stepDur * 1.8, { type: "triangle", vol: 0.3, out: bus });
@@ -343,6 +488,13 @@ const Sound = (() => {
       if (l) tone(midi(l), t, stepDur * ld, { type: wv, vol: (loop.once ? 2.6 : 1) * (wv === "square" ? 0.12 : wv === "sawtooth" ? 0.12 : 0.28), out: bus });
       const bt = loop.beat || 4, bs = step - (loop.off || 0) + bt * 4; // 三拍子的曲子（給愛麗絲）心跳和警報要跟著它的拍子
       if (l && loop.dbl) tone(midi(l - 12), t, stepDur * ld, { type: "square", vol: 0.09, out: bus }); // 低八度疊一層，像銅管
+      if (l && loop.shine) tone(midi(l + 12), t, stepDur * ld, { type: "sine", vol: 0.06, out: bus }); // 高八度一層，比較亮
+      const cn = loop.counter && loop.counter[li];
+      if (cn) { const cd = stepDur * (loop.cl[li] * 0.95 + 0.4); tone(midi(cn), t, cd, { type: "triangle", vol: 0.22, out: bus }); tone(midi(cn + 12), t, Math.min(cd, 0.3), { type: "sine", vol: 0.07, out: bus }); } // 鈴鐺副旋律
+      if (loop.pad && loop.pad[li]) loop.pad[li].forEach((n) => tone(midi(n), t, stepDur * 1.5, { type: "square", vol: 0.03, out: bus }));
+      if (loop.snare && loop.snare[li]) { noise(t, 0.16, { vol: 0.22, hp: 1800, out: bus }); tone(210, t, 0.08, { type: "triangle", vol: 0.18, slide: 0.5, out: bus }); } // 拍手
+      if (loop.bell && loop.bell[li]) noise(t, 0.04, { vol: 0.028, hp: 9000, out: bus }); // 雪橇鈴
+      if (loop.crash && loop.crash[li]) noise(t, 1.2, { vol: 0.12, hp: 4000, out: bus });
       if (loop.extra && loop.extra[li]) loop.extra[li].forEach(([n, o, d]) => { tone(midi(n), t + o * stepDur, stepDur * d, { type: wv, vol: 0.12, out: bus }); tone(midi(n - 12), t + o * stepDur, stepDur * d, { type: "square", vol: 0.09, out: bus }); });
       if (tn && bs % bt === 0) tone(58, t, 0.14, { type: "sine", vol: 0.7, slide: 0.6, out: bus }); // 心跳
       if (tn && bs % bt === 1) tone(52, t, 0.1, { type: "sine", vol: 0.45, slide: 0.6, out: bus });
