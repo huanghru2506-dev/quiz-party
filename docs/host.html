@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>慶生搶答・主持人</title>
-<link rel="stylesheet" href="css/style.css?v=20261208b">
+<link rel="stylesheet" href="css/style.css?v=20261217d">
 </head>
 <body>
 <div class="bg" id="bg"><div></div><div></div></div>
@@ -107,7 +107,7 @@
             <a href="samples/template.csv" download="題目範本.csv" style="color:var(--navy);font-weight:700">下載 CSV 範本</a>
             <button class="btn small" id="btnPreview" type="button" disabled>📖 題目預告（列印／存 PDF）</button>
           </div>
-          <p class="muted" style="font-size:.9rem;margin:8px 0">CSV 欄位：題目, 選項A, 選項B, 選項C, 選項D, 答案（單選 A–D；複選寫 AC、ABD）, 秒數, 倍數（1/2/3；0 = 暖身題、不計分，放最前面）, 核心價值（速度／執行力／當責／持續學習）, 題目EN, 選項A_EN～選項D_EN（空白就顯示中文）, 圖片（海豚、海豚剪影、海豚局部、選項圖）, 解說, 解說EN, 必出（填 Y = 隨機抽題時一定會出）。是非題只填選項A、B。正式遊戲的選項順序會自動打亂（是非題除外），和題目預告不同。題目只會上傳到後端，不會放進 GitHub。</p>
+          <p class="muted" style="font-size:.9rem;margin:8px 0">CSV 欄位：題目, 選項A, 選項B, 選項C, 選項D, 答案（單選 A–D；複選寫 AC、ABD）, 秒數, 倍數（1/2/3；0 = 暖身題、不計分，放最前面）, 核心價值（速度／執行力／當責／持續學習）, 題目EN, 選項A_EN～選項D_EN（空白就顯示中文）, 圖片（海豚、海豚剪影、海豚局部、選項圖）, 解說, 解說EN, 必出（填 Y = 隨機抽題時一定會出；填「加碼」= 翻身賽題目，放最後面，由主持人決定要不要開）。是非題只填選項A、B。正式遊戲的選項順序會自動打亂（是非題除外），和題目預告不同。題目只會上傳到後端，不會放進 GitHub。</p>
           <div class="err" id="qErr"></div>
           <div class="qlist hidden" id="qList"></div>
         </div>
@@ -182,6 +182,7 @@
         <div class="board"><h2>🏆 排行榜 前 5 名</h2><ol id="top5"></ol></div>
       </div>
       <div class="multbox" data-mult></div>
+      <div class="multbox bonusbox hidden" id="bonusBox"></div>
     </section>
 
     <!-- 頒獎 -->
@@ -192,6 +193,7 @@
       <div style="display:flex;justify-content:flex-end;gap:12px;flex-wrap:wrap">
         <button class="btn gold" id="btnMore">🎁 得獎名單 第 6–30 名 ▶</button>
         <button class="btn gold" id="btnLucky">🍀 公布加碼獎</button>
+        <button class="btn gold" id="btnSurvey">📝 滿意度問卷</button>
         <button class="btn ghost" id="btnExport2">⬇ 下載完整排名</button>
         <button class="btn ghost" id="btnReplay">再揭曉一次</button>
         <button class="btn ghost" id="btnReset2">↺ 重置（同一個 PIN 再玩）</button>
@@ -205,6 +207,7 @@
         <div style="display:flex;gap:10px">
           <button class="btn ghost" id="btnBack">◀ 回前 5 名</button>
           <button class="btn gold" id="btnLucky2">🍀 公布加碼獎</button>
+          <button class="btn gold" id="btnSurvey2">📝 滿意度問卷</button>
           <button class="btn ghost" id="btnExport3">⬇ 下載完整排名</button>
         </div>
       </div>
@@ -216,11 +219,31 @@
         <h1 class="winners-title" style="font-size:2.6rem" id="lkTitle">🍀 加碼獎</h1>
         <div style="display:flex;gap:10px">
           <button class="btn ghost" id="lkBack">◀ 回得獎名單</button>
+          <button class="btn gold" id="btnSurvey3">📝 滿意度問卷</button>
           <button class="btn ghost" id="btnExport4">⬇ 下載完整排名</button>
         </div>
       </div>
       <div class="muted" id="lkNote" style="text-align:center;font-weight:800;color:#fff;opacity:.85"></div>
       <div class="lucky-list" id="lkList"></div>
+    </section>
+    <!-- 滿意度問卷 -->
+    <section data-screen id="sSurvey" class="hidden" style="display:flex;flex-direction:column;gap:14px">
+      <div class="qhead">
+        <h1 class="winners-title" style="font-size:2.6rem">📝 滿意度問卷 Survey</h1>
+        <div style="display:flex;gap:10px">
+          <button class="btn ghost" id="svBack">◀ 回頒獎畫面</button>
+          <button class="btn ghost" id="btnExport5">⬇ 下載完整排名</button>
+        </div>
+      </div>
+      <div style="display:flex;gap:40px;align-items:center;justify-content:center;flex-wrap:wrap;margin-top:10px">
+        <div id="svQr" style="background:#fff;padding:18px;border-radius:22px;box-shadow:0 10px 30px rgba(0,0,0,.25)"></div>
+        <div style="color:#fff;max-width:520px;display:flex;flex-direction:column;gap:16px">
+          <div style="font-size:2.2rem;font-weight:900;line-height:1.35">📱 手機已自動跳出問卷<br>約 2 分鐘就能填完！</div>
+          <div style="font-size:1.35rem;font-weight:700;opacity:.9;line-height:1.5">Your phone now shows the survey.<br>It takes about 2 minutes.</div>
+          <div style="font-size:1.2rem;font-weight:700;opacity:.85;line-height:1.5">沒看到的話，請掃左邊 QR code 填寫<br>No survey on your phone? Scan the QR code.</div>
+          <div class="pill gold" style="font-size:1.25rem;align-self:flex-start">🙏 謝謝大家的回饋！Thank you!</div>
+        </div>
+      </div>
     </section>
   </main>
 </div>
@@ -274,11 +297,11 @@
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
-<script src="js/config.js?v=20261208b"></script>
-<script src="js/common.js?v=20261208b"></script>
-<script src="js/sound.js?v=20261208b"></script>
-<script src="js/fx.js?v=20261208b"></script>
-<script src="js/questions.js?v=20261208b"></script>
-<script src="js/host.js?v=20261208b"></script>
+<script src="js/config.js?v=20261217d"></script>
+<script src="js/common.js?v=20261217d"></script>
+<script src="js/sound.js?v=20261217d"></script>
+<script src="js/fx.js?v=20261217d"></script>
+<script src="js/questions.js?v=20261217d"></script>
+<script src="js/host.js?v=20261217d"></script>
 </body>
 </html>

@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>音效試聽</title>
+<link rel="stylesheet" href="css/style.css?v=20261217d">
+<style>body{background:#1b2745;color:#fff;padding:24px 16px;overflow:auto}.w{max-width:760px;margin:0 auto}h2{margin:22px 0 10px;font-size:1.15rem}.g{display:flex;flex-wrap:wrap;gap:10px}small{opacity:.75;font-weight:600}</style></head>
+<body><div class="w"><h1>🔊 音效試聽</h1><p>同一個按鈕多按幾次，會輪流播放不同版本。</p><h2>🎬 先聽這個：一整題的銜接（約 35 秒）</h2><div class="g"><button class="btn gold" id="demo" type="button">▶ 一般題</button> <button class="btn gold" id="demoB" type="button">▶ 翻身賽</button> <span id="where" style="font-weight:800;align-self:center"></span></div><div id="box"></div>
+<p><button class="btn gold" id="fast" type="button">⏩ 模擬倒數加速（先播一首音樂）</button> <button class="btn secondary" id="stop" type="button">⏹ 停止音樂</button></p></div>
+<script src="js/sound.js?v=20261217d"></script>
+<script>
+const G = {
+  "🎵 目前選用的音樂（再按一次停止）": [["lobby","加入等待、等待下一題：原創等待曲"],["tell","暖身：威廉泰爾（一般版）"],["tell|2","第 1～10 題：威廉泰爾（超緊張快速版）"],["fatefast|2","翻身賽：命運（超緊張快速版）"]],
+  "🎵 公布答案：依全場答對率": [["hallelujah","8 成以上：哈利路亞"],["fate","2～5 成：命運交響曲"],["funeral","不到 2 成：送葬進行曲"]],
+  "🎵 頒獎": [["award","英雄凱旋歸＋生日快樂歌"]],
+  "🎮 短音效": [["whoosh","題目開場"],["multiplier","加倍題警報"],["powerup","翻身賽變身"],["hurry","快沒時間了！"],["tickUrgent","最後 5 秒"],["timeUp","時間到"],["reveal","公布答案"],["star","5～8 成答對：過關"],["join","有人加入"],["correct","手機：答對"],["wrong","手機：答錯"]],
+  "🎵 沒有用到的名曲（備選）": [["newworld|2","新世界第四樂章（快速版）"],["rag","演藝人"],["turkish","土耳其進行曲"],["king|2","山魔王的宮殿（快速版）"],["elise|2","給愛麗絲（快速版）"],["twinkle","小星星"],["ode","歡樂頌"],["cancan","天堂與地獄（康康）"],["jingle","聖誕鈴聲"],["swan","天鵝湖"],["toreador","鬥牛士之歌"],["night","莫札特小夜曲"]],
+  "🎵 上一版的原創音樂（比較用）": [["think","第 1 題：原版"],["think2","第 2 題：地下城探險"],["think5|1","第 3 題 ×2：火車出發"],["think8","第 4 題：森林散步"],["think6|1","第 5 題 ×2：沙漠神殿"],["think4","第 6 題：水底漂浮"],["think9|1","第 7 題 ×2：魔王城堡"],["think3","第 8 題：躡手躡腳"],["think7","第 9 題：太空漫步"],["think10|2","第 10 題 ×3：賽車衝刺"],["power|2","翻身賽：無敵狀態"]],
+};
+let cur = "";
+for (const [h, list] of Object.entries(G)) {
+  const t = document.createElement("h2"); t.textContent = h; const g = document.createElement("div"); g.className = "g"; const loop = h.startsWith("🎵");
+  for (const [k, name] of list) {
+    const b = document.createElement("button"); b.className = "btn small"; b.type = "button"; b.dataset.k = k;
+    b.textContent = name + (!loop && Sound.count(k) > 1 ? "（" + Sound.count(k) + " 種）" : "");
+    b.onclick = () => { if (!Sound.isOn()) Sound.enable(true);
+      if (!loop) { Sound.stopLoop(); cur = ""; Sound.play(k); } else if (cur === k && Sound.isLooping()) { Sound.stopLoop(); cur = ""; } else { const [n, t] = k.split("|"); Sound.setTense(+t || 0); Sound.startLoop(n); Sound.setTempo(t === "2" ? 1.2 : t ? 1.1 : 1); cur = k; } };
+    g.append(b);
+  }
+  document.getElementById("box").append(t, g);
+}
+document.getElementById("fast").onclick = () => {
+  if (!cur) return alert("請先按一首背景音樂");
+  const t = cur.split("|")[1], base = t === "2" ? 1.2 : t ? 1.1 : 1; let s = 10;
+  Sound.play("hurry"); Sound.setTempo(base * 1.2);
+  const id = setInterval(() => { s--; if (!cur) return clearInterval(id); if (s <= 0) { clearInterval(id); Sound.stopLoop(); cur = ""; Sound.play("timeUp"); return; }
+    if (s <= 5) { Sound.play("tickUrgent"); Sound.setTempo(base * (1.3 + (5 - s) * 0.08)); } }, 1000);
+};
+let demo = [];
+const where = (t) => (document.getElementById("where").textContent = t);
+const stopDemo = () => { demo.forEach(clearTimeout); demo = []; where(""); };
+// 照遊戲實際的順序播：等待 → 倒數 → 作答 10 秒 → 時間到 → 公布答案 → 回到等待
+function runDemo(bonus) {
+  stopDemo(); Sound.enable(true); Sound.stopLoop(); cur = ""; Sound.setTense(0);
+  const at = (s, f) => demo.push(setTimeout(f, s * 1000)), lead = bonus ? 5 : 3, q = 6 + lead;
+  Sound.startLoop("lobby", { vol: 0.6, fadeIn: 0.8 }); where("等待下一題");
+  at(6, () => { where("倒數"); Sound.stopLoop(1); Sound.play(bonus ? "powerup" : "whoosh"); });
+  for (let i = 0; i < lead; i++) at(6 + i, () => Sound.play("count"));
+  at(q, () => { where("作答 10 秒"); Sound.play("go"); Sound.setTense(2); Sound.startLoop(bonus ? "fatefast" : "tell"); Sound.setTempo(1.2); });
+  at(q + 4, () => { where("快沒時間了"); Sound.play("hurry"); Sound.setTempo(1.44); });
+  for (let s = 5; s > 0; s--) at(q + 10 - s, () => { Sound.play("tickUrgent"); Sound.setTempo(1.2 * (1.3 + (5 - s) * 0.08)); });
+  at(q + 10, () => { where("時間到"); Sound.stopLoop(); Sound.play("timeUp"); });
+  at(q + 11, () => { where("公布答案"); Sound.play("reveal"); });
+  at(q + 12.1, () => { Sound.setTense(0); Sound.startLoop("hallelujah", { then: "lobby", thenVol: 0.6 }); });
+  at(q + 19, () => where("自動接回等待音樂"));
+  at(q + 26, () => { Sound.stopLoop(1); where("結束"); });
+}
+document.getElementById("demo").onclick = () => runDemo(false);
+document.getElementById("demoB").onclick = () => runDemo(true);
+document.getElementById("box").addEventListener("click", stopDemo, true);
+document.getElementById("stop").onclick = () => { stopDemo(); Sound.stopLoop(); cur = ""; };
+</script></body></html>
