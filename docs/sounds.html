@@ -1,12 +1,13 @@
 <!doctype html>
 <html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>音效試聽</title>
-<link rel="stylesheet" href="css/style.css?v=20261217d">
+<link rel="stylesheet" href="css/style.css?v=20261217n">
 <style>body{background:#1b2745;color:#fff;padding:24px 16px;overflow:auto}.w{max-width:760px;margin:0 auto}h2{margin:22px 0 10px;font-size:1.15rem}.g{display:flex;flex-wrap:wrap;gap:10px}small{opacity:.75;font-weight:600}</style></head>
 <body><div class="w"><h1>🔊 音效試聽</h1><p>同一個按鈕多按幾次，會輪流播放不同版本。</p><h2>🎬 先聽這個：一整題的銜接（約 35 秒）</h2><div class="g"><button class="btn gold" id="demo" type="button">▶ 一般題</button> <button class="btn gold" id="demoB" type="button">▶ 翻身賽</button> <span id="where" style="font-weight:800;align-self:center"></span></div><div id="box"></div>
 <p><button class="btn gold" id="fast" type="button">⏩ 模擬倒數加速（先播一首音樂）</button> <button class="btn secondary" id="stop" type="button">⏹ 停止音樂</button></p></div>
-<script src="js/sound.js?v=20261217d"></script>
+<script src="js/sound.js?v=20261217n"></script>
 <script>
 const G = {
+  "🎵 🎂 活動前慶生：聖誕＋生日快樂 MIX（新，請試聽）": [["bdayxmas","★ 選用：生日快樂 × 聖誕鈴聲 融合版"],["bdayparty","備選：原創派對慶生曲"]],
   "🎵 目前選用的音樂（再按一次停止）": [["lobby","加入等待、等待下一題：原創等待曲"],["tell","暖身：威廉泰爾（一般版）"],["tell|2","第 1～10 題：威廉泰爾（超緊張快速版）"],["fatefast|2","翻身賽：命運（超緊張快速版）"]],
   "🎵 公布答案：依全場答對率": [["hallelujah","8 成以上：哈利路亞"],["fate","2～5 成：命運交響曲"],["funeral","不到 2 成：送葬進行曲"]],
   "🎵 頒獎": [["award","英雄凱旋歸＋生日快樂歌"]],

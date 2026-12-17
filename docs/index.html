@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <meta name="theme-color" content="#283A5A">
 <title>慶生搶答</title>
-<link rel="stylesheet" href="css/style.css?v=20261217d">
+<link rel="stylesheet" href="css/style.css?v=20261217n">
 </head>
 <body>
 <div class="player" id="app">
@@ -47,6 +47,7 @@
       <button class="btn gold" id="btnMusic" type="button">🎵 播放等待音樂</button>
       <div class="nextnote" style="font-weight:600;font-size:.95rem" data-i18n-html="early">💡 提前加入的話，可以先關掉網頁。<br>活動當天再打開同一個連結，就會自動回到遊戲。<br>換了手機或瀏覽器，輸入同一個暱稱即可。</div>
       <div class="nextnote hidden" id="lobbyNext"></div>
+      <div class="prizebox" id="lobbyPrize" style="width:100%;max-width:340px;text-align:left"></div>
     </section>
 
     <!-- 準備（每題開始前 3 秒） -->
@@ -87,6 +88,7 @@
       <div class="huge pop" id="rPts"></div>
       <div id="rTags" style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center"></div>
       <div class="big" id="rRank"></div>
+      <div class="drama hidden" id="rDrama"></div>
       <div id="rLine" class="rline"></div>
       <div id="rAns" style="font-weight:800"></div>
       <div class="explain hidden" id="rEx"></div>
@@ -118,10 +120,10 @@
   <iframe id="svFrame" title="滿意度問卷" style="flex:1;border:0;width:100%;background:#fff"></iframe>
   <a id="svLink" target="_blank" rel="noopener" style="display:block;text-align:center;color:#FFE08A;font-weight:800;padding:10px">畫面空白？點這裡開啟問卷 Open in browser ↗</a>
 </div>
-<script src="js/config.js?v=20261217d"></script>
-<script src="js/common.js?v=20261217d"></script>
-<script src="js/sound.js?v=20261217d"></script>
-<script src="js/fx.js?v=20261217d"></script>
-<script src="js/player.js?v=20261217d"></script>
+<script src="js/config.js?v=20261217n"></script>
+<script src="js/common.js?v=20261217n"></script>
+<script src="js/sound.js?v=20261217n"></script>
+<script src="js/fx.js?v=20261217n"></script>
+<script src="js/player.js?v=20261217n"></script>
 </body>
 </html>

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>慶生搶答・主持人</title>
-<link rel="stylesheet" href="css/style.css?v=20261217d">
+<link rel="stylesheet" href="css/style.css?v=20261217n">
 </head>
 <body>
 <div class="bg" id="bg"><div></div><div></div></div>
@@ -132,6 +132,7 @@
             <button class="btn small secondary" id="btnPoster" type="button">⬇ 下載 QR 海報</button>
             <button class="btn small secondary" id="btnInvite" type="button">📋 複製邀請文字</button>
             <label class="btn small secondary" style="cursor:pointer">📝 更換題目<input type="file" id="reFile" accept=".csv,.json" hidden></label>
+            <label class="btn small secondary" style="cursor:pointer">🎂 壽星名單<input type="file" id="bdFile" accept=".csv" hidden></label>
             <button class="btn small secondary" id="btnTexts" type="button">✏️ 顯示文字</button>
             <button class="btn small secondary" id="btnSet" type="button">⚙ 計分／獎項</button>
             <button class="btn small" style="background:#8A94A8" id="btnReset" type="button">↺ 重置遊戲</button>
@@ -141,9 +142,12 @@
         <div class="lobby-right">
           <div class="countline">
             <div class="count"><span id="pCount">0</span><small id="pUnit">人已加入</small><small id="pOnline"></small></div>
+            <button class="btn gold hidden" id="btnBday" type="button" style="font-size:1.3rem;padding:14px 26px">🎂 慶生</button>
+            <button class="btn gold" id="btnPrize" type="button" style="font-size:1.3rem;padding:14px 26px">🏆 公布獎項</button>
             <button class="btn gold" id="btnStart" disabled style="font-size:1.6rem;padding:16px 40px">開始！🚀</button>
           </div>
           <div class="multbox" data-mult></div>
+          <div class="prizebox" id="lobbyPrizes"></div>
           <div style="opacity:.8;font-size:.9rem">點名字可以把人移出遊戲</div>
           <div class="chips" id="chips"></div>
         </div>
@@ -179,8 +183,9 @@
       <div class="explain hidden" id="rExplain"></div>
       <div class="reveal">
         <div class="card"><div class="bars" id="bars"></div></div>
-        <div class="board"><h2>🏆 排行榜 前 5 名</h2><ol id="top5"></ol></div>
+        <div class="board"><h2>🏆 排行榜 前 5 名</h2><ol id="top5"></ol><div class="hotline hidden" id="hotLine"></div></div>
       </div>
+      <div class="king-banner hidden" id="kingBanner"><div class="kb-title" id="kbTitle"></div><div class="kb-sub" id="kbSub"></div></div>
       <div class="multbox" data-mult></div>
       <div class="multbox bonusbox hidden" id="bonusBox"></div>
     </section>
@@ -193,6 +198,7 @@
       <div style="display:flex;justify-content:flex-end;gap:12px;flex-wrap:wrap">
         <button class="btn gold" id="btnMore">🎁 得獎名單 第 6–30 名 ▶</button>
         <button class="btn gold" id="btnLucky">🍀 公布加碼獎</button>
+        <button class="btn gold" id="btnPart">🎁 公布參加獎</button>
         <button class="btn gold" id="btnSurvey">📝 滿意度問卷</button>
         <button class="btn ghost" id="btnExport2">⬇ 下載完整排名</button>
         <button class="btn ghost" id="btnReplay">再揭曉一次</button>
@@ -207,6 +213,7 @@
         <div style="display:flex;gap:10px">
           <button class="btn ghost" id="btnBack">◀ 回前 5 名</button>
           <button class="btn gold" id="btnLucky2">🍀 公布加碼獎</button>
+          <button class="btn gold" id="btnPart2">🎁 公布參加獎</button>
           <button class="btn gold" id="btnSurvey2">📝 滿意度問卷</button>
           <button class="btn ghost" id="btnExport3">⬇ 下載完整排名</button>
         </div>
@@ -219,12 +226,67 @@
         <h1 class="winners-title" style="font-size:2.6rem" id="lkTitle">🍀 加碼獎</h1>
         <div style="display:flex;gap:10px">
           <button class="btn ghost" id="lkBack">◀ 回得獎名單</button>
+          <button class="btn gold" id="btnPart3">🎁 公布參加獎</button>
           <button class="btn gold" id="btnSurvey3">📝 滿意度問卷</button>
           <button class="btn ghost" id="btnExport4">⬇ 下載完整排名</button>
         </div>
       </div>
       <div class="muted" id="lkNote" style="text-align:center;font-weight:800;color:#fff;opacity:.85"></div>
       <div class="lucky-list" id="lkList"></div>
+    </section>
+    <!-- 公布獎項（開始前） -->
+    <section data-screen id="sPrize" class="hidden" style="display:flex;flex-direction:column;gap:14px">
+      <div class="qhead">
+        <h1 class="winners-title" style="font-size:2.6rem">🏆 本次獎項</h1>
+        <div style="display:flex;gap:10px">
+          <button class="btn ghost" id="przBack" type="button">◀ 回上一頁</button>
+          <button class="btn gold" id="przStart" type="button" disabled>開始！🚀</button>
+        </div>
+      </div>
+      <div class="prz-board" id="przList"></div>
+    </section>
+    <!-- 最後公布參加獎 -->
+    <section data-screen id="sPart" class="hidden" style="display:flex;flex-direction:column;gap:14px">
+      <div class="qhead">
+        <h1 class="winners-title" style="font-size:2.6rem">🎁 還有參加獎！</h1>
+        <div style="display:flex;gap:10px">
+          <button class="btn ghost" id="ptBack" type="button">◀ 回頒獎畫面</button>
+          <button class="btn gold" id="btnSurvey4" type="button">📝 滿意度問卷</button>
+        </div>
+      </div>
+      <div class="pt-box">
+        <div class="pt-line1" id="ptLine1"></div>
+        <div class="pt-amt" id="ptAmt"></div>
+        <div class="pt-line2">📱 請看你的手機　Check your phone!</div>
+      </div>
+    </section>
+    <!-- 活動前慶生：第四季壽星（依月份分頁輪播） -->
+    <section data-screen id="sBday" class="hidden" style="display:flex;flex-direction:column;gap:12px">
+      <div class="qhead">
+        <h1 class="winners-title" style="font-size:2.6rem">🎂 第四季壽星　生日快樂！</h1>
+        <div style="display:flex;gap:10px">
+          <button class="btn ghost" id="bdPrev" type="button">◀</button>
+          <button class="btn ghost" id="bdNext" type="button">▶</button>
+          <button class="btn ghost" id="bdBack" type="button">回等待加入畫面</button>
+          <button class="btn gold" id="bdPrize" type="button">🏆 公布獎項</button>
+          <button class="btn gold" id="bdStart" type="button" disabled>開始！🚀</button>
+        </div>
+      </div>
+      <div class="bd-wrap">
+        <div class="bd-main">
+          <div class="bd-month" id="bdMonth"></div>
+          <div class="bd-grid" id="bdGrid"></div>
+          <div class="bd-dots" id="bdDots"></div>
+        </div>
+        <div class="card bd-join">
+          <div class="muted" style="font-weight:800">📱 掃描加入遊戲</div>
+          <div id="bdQr"></div>
+          <div class="muted" style="font-weight:800">遊戲 PIN</div>
+          <div class="pinbig" id="bdPin"></div>
+          <div class="bd-count" id="bdCount"></div>
+          <div class="prizebox small" id="bdPrizes"></div>
+        </div>
+      </div>
     </section>
     <!-- 滿意度問卷 -->
     <section data-screen id="sSurvey" class="hidden" style="display:flex;flex-direction:column;gap:14px">
@@ -297,11 +359,11 @@
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
-<script src="js/config.js?v=20261217d"></script>
-<script src="js/common.js?v=20261217d"></script>
-<script src="js/sound.js?v=20261217d"></script>
-<script src="js/fx.js?v=20261217d"></script>
-<script src="js/questions.js?v=20261217d"></script>
-<script src="js/host.js?v=20261217d"></script>
+<script src="js/config.js?v=20261217n"></script>
+<script src="js/common.js?v=20261217n"></script>
+<script src="js/sound.js?v=20261217n"></script>
+<script src="js/fx.js?v=20261217n"></script>
+<script src="js/questions.js?v=20261217n"></script>
+<script src="js/host.js?v=20261217n"></script>
 </body>
 </html>
