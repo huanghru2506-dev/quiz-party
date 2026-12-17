@@ -293,3 +293,8 @@ img.mini { height: 2.4em; width: auto; vertical-align: middle; filter: drop-shad
 .player .num { font-size: 6rem; font-weight: 900; color: var(--gold); line-height: 1; }
 .player .mbanner { font-size: 1.5rem; padding: 10px 22px; }
 .nextnote { background: rgba(0,0,0,.25); border-radius: 14px; padding: 10px 14px; font-weight: 800; }
+
+/* 最後翻身賽（加碼題） */
+.bonusbox { border: 3px solid #FFC233; }
+.bonusbox .bonus-go { background: #E60A14; color: #fff; font-size: 1.4rem; }
+.bonus-title { font-weight: 900; font-size: 1.6em; color: #FFD34D; margin-bottom: 10px; text-shadow: 0 2px 10px rgba(0,0,0,.4); }
